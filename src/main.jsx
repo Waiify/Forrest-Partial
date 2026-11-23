@@ -2,37 +2,39 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import './index.css'
-import "./installUserHeader.js";
-import StaffPermissionGate from './components/StaffPermissionGate.jsx'
+import "./services/installUserHeader.js";
+import StaffPermissionGate from './shared/components/StaffPermissionGate.jsx'
+import SessionLogoutSync from './shared/components/SessionLogoutSync.jsx'
 
 
-import LandingPage from './LandingPage.jsx'
-import Login from './loginPage.jsx'
-import StaffSignup from './staffSignup.jsx'
-import CustomerSignUp from './CustomerSignUp.jsx'
-import ResetPassword from './customerResetpass.jsx'
-import SetNewPassword from './setNewPassword'
-import VerifyCode from './customerVerification.jsx'
-import Dashboard from './admindashboard.jsx'
-import CustomerDashboard from './customerdashboard.jsx'
-import Customers from './Customers.jsx'
-import Management from './Management.jsx'
-import AdminCapsule from './admincapsule.jsx'
-import AdminReservation from './AdminReservation.jsx'
-import StaffDashboard from './StaffDashboard.jsx'
-import StaffSpacesandServicesManagement from './StaffSpacesandServicesManagement.jsx'
-import StaffSpacesandServicesAvailability from './StaffSpacesandServicesAvailability.jsx'
-import AdminSettings from './AdminSettings.jsx'
-import AdminReports from './AdminReports.jsx'
-import StaffReservation from './StaffReservations.jsx'
-import StaffReservationHistory from './StaffReservationHistory.jsx'
-import StaffQRScanner from './StaffQRScanner.jsx'
-import AdminauditLogs from './AdminauditLogs.jsx'
-import StaffLogs from './StaffLogs.jsx'
+import LandingPage from './public/pages/LandingPage.jsx'
+import Login from './shared/pages/auth/loginPage.jsx'
+import StaffSignup from './staff/pages/staffSignup.jsx'
+import CustomerSignUp from './customer/pages/CustomerSignUp.jsx'
+import ResetPassword from './customer/pages/customerResetpass.jsx'
+import SetNewPassword from './shared/pages/auth/setNewPassword.jsx'
+import VerifyCode from './customer/pages/customerVerification.jsx'
+import Dashboard from './admin/pages/admindashboard.jsx'
+import CustomerDashboard from './customer/pages/customerdashboard.jsx'
+import Customers from './shared/pages/Customers.jsx'
+import Management from './admin/pages/Management.jsx'
+import AdminCapsule from './admin/pages/admincapsule.jsx'
+import AdminReservation from './admin/pages/AdminReservation.jsx'
+import StaffDashboard from './staff/pages/StaffDashboard.jsx'
+import StaffSpacesandServicesManagement from './staff/pages/StaffSpacesandServicesManagement.jsx'
+import StaffSpacesandServicesAvailability from './staff/pages/StaffSpacesandServicesAvailability.jsx'
+import AdminSettings from './admin/pages/AdminSettings.jsx'
+import AdminReports from './admin/pages/AdminReports.jsx'
+import StaffReservation from './staff/pages/StaffReservations.jsx'
+import StaffReservationHistory from './staff/pages/StaffReservationHistory.jsx'
+import StaffQRScanner from './staff/pages/StaffQRScanner.jsx'
+import AdminauditLogs from './admin/pages/AdminauditLogs.jsx'
+import StaffLogs from './staff/pages/StaffLogs.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
+     <SessionLogoutSync />
      <Routes>
         {/* Landing page (public home page) */}
         <Route path="/" element={<LandingPage />} />
@@ -53,21 +55,21 @@ createRoot(document.getElementById('root')).render(
         {/* Dashboard and customer pages / Dashboard ug customer pages. */}
         <Route path="/dashboard" element={<StaffPermissionGate resource="adminOnly" action="view" fallback="/StaffDashboard"><Dashboard /></StaffPermissionGate>} />
         <Route path="/adminDashboard" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/customer-dashboard" element={<CustomerDashboard />} />
+        <Route path="/customer-dashboard" element={<StaffPermissionGate customerOnly><CustomerDashboard /></StaffPermissionGate>} />
         <Route path="/reservation" element={<StaffPermissionGate resource="adminOnly" action="view" fallback="/StaffReservation"><AdminReservation /></StaffPermissionGate>} />
         <Route path="/AdminReservation" element={<Navigate to="/reservation" replace />} />
         <Route path="/settings" element={<StaffPermissionGate resource="adminOnly" action="view"><AdminSettings /></StaffPermissionGate>} />
         <Route path="/reports" element={<StaffPermissionGate resource="reports" action="view"><AdminReports /></StaffPermissionGate>} />
         <Route path="/audit-logs" element={<StaffPermissionGate resource="auditLogs" action="view"><AdminauditLogs /></StaffPermissionGate>} />
        
-        <Route path="/staff-dashboard" element={<StaffPermissionGate resource="dashboard" action="view"><StaffDashboard /></StaffPermissionGate>} />
-        <Route path="/StaffDashboard" element={<StaffPermissionGate resource="dashboard" action="view"><StaffDashboard /></StaffPermissionGate>} />
-        <Route path="/StaffSpacesandServicesManagement" element={<StaffPermissionGate resource="spaces" action="view"><StaffSpacesandServicesManagement /></StaffPermissionGate>} />
-        <Route path="/StaffSpacesandServicesAvailability" element={<StaffPermissionGate resource="spaces" action="view"><StaffSpacesandServicesAvailability /></StaffPermissionGate>} />
-        <Route path="/StaffReservation" element={<StaffPermissionGate resource="reservations" action="view"><StaffReservation /></StaffPermissionGate>} />
-        <Route path="/StaffReservationHistory" element={<StaffPermissionGate resource="reservations" action="view"><StaffReservationHistory /></StaffPermissionGate>} />
-        <Route path="/StaffQRScanner" element={<StaffPermissionGate resource="reservations" action="update"><StaffQRScanner /></StaffPermissionGate>} />
-        <Route path="/StaffSystemLogs" element={<StaffLogs />} />
+        <Route path="/staff-dashboard" element={<StaffPermissionGate staffOnly resource="dashboard" action="view"><StaffDashboard /></StaffPermissionGate>} />
+        <Route path="/StaffDashboard" element={<StaffPermissionGate staffOnly resource="dashboard" action="view"><StaffDashboard /></StaffPermissionGate>} />
+        <Route path="/StaffSpacesandServicesManagement" element={<StaffPermissionGate staffOnly resource="spaces" action="view"><StaffSpacesandServicesManagement /></StaffPermissionGate>} />
+        <Route path="/StaffSpacesandServicesAvailability" element={<StaffPermissionGate staffOnly resource="spaces" action="view"><StaffSpacesandServicesAvailability /></StaffPermissionGate>} />
+        <Route path="/StaffReservation" element={<StaffPermissionGate staffOnly resource="reservations" action="view"><StaffReservation /></StaffPermissionGate>} />
+        <Route path="/StaffReservationHistory" element={<StaffPermissionGate staffOnly resource="reservations" action="view"><StaffReservationHistory /></StaffPermissionGate>} />
+        <Route path="/StaffQRScanner" element={<StaffPermissionGate staffOnly resource="reservations" action="update"><StaffQRScanner /></StaffPermissionGate>} />
+        <Route path="/StaffSystemLogs" element={<StaffPermissionGate staffOnly><StaffLogs /></StaffPermissionGate>} />
         <Route path="/customers" element={<StaffPermissionGate resource="customers" action="view"><Customers /></StaffPermissionGate>} />
 
         {/* Management pages / Pages para sa management. */}

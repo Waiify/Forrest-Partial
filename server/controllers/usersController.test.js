@@ -1,0 +1,135 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const createUsersController = require('./usersController');
+
+test('creates staff usernames from the first name instead of the email prefix', async () => {
+  let createdUser;
+  const controller = createUsersController({
+    User: {
+      findOne: async () => null,
+      exists: async () => false,
+      create: async (user) => {
+        createdUser = user;
+        return user;
+      },
+    },
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: () => ({}),
+    toManagedUser: (user) => user,
+    toStaff: (user) => user,
+    checkAdminCode: async () => null,
+  });
+  const res = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+
+  await controller.createStaff(
+    { body: { name: 'Suming Wang', email: 'Suming100@gmail.com', password: 'password' } },
+    res
+  );
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(createdUser.username, 'Suming');
+});
+
+test('managed account changes require and consume the current user edit lock', async () => {
+  let updateCall;
+  const user = {
+    _id: 'staff-1',
+    role: 'staff',
+    status: 'active',
+    email: 'staff@example.com',
+    permissions: {},
+  };
+  const controller = createUsersController({
+    User: {
+      findById: async () => user,
+      findOneAndUpdate: async (...args) => {
+        updateCall = args;
+        return { ...user, ...args[1].$set };
+      },
+    },
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: (permissions) => permissions,
+    toManagedUser: (record) => record,
+    toStaff: (record) => record,
+    checkAdminCode: async () => null,
+  });
+  const res = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+
+  await controller.updateManagedUser(
+    {
+      params: { id: 'staff-1' },
+      authUser: { _id: 'admin-1', username: 'admin1' },
+      body: { permissions: { reservations: ['view', 'update'] } },
+    },
+    res
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(updateCall[0], {
+    _id: 'staff-1',
+    is_locked: 1,
+    locked_by: 'admin1',
+  });
+  assert.equal(updateCall[1].$set.is_locked, 0);
+  assert.equal(updateCall[1].$set.locked_by, null);
+  assert.equal(updateCall[1].$set.locked_at, null);
+
+  const rejectedController = createUsersController({
+    User: {
+      findById: async () => user,
+      findOneAndUpdate: async () => null,
+    },
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: (permissions) => permissions,
+    toManagedUser: (record) => record,
+    toStaff: (record) => record,
+    checkAdminCode: async () => null,
+  });
+  const rejected = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+  await rejectedController.updateManagedUser(
+    {
+      params: { id: 'staff-1' },
+      authUser: { _id: 'admin-2', username: 'admin2' },
+      body: { permissions: { reservations: ['view'] } },
+    },
+    rejected
+  );
+  assert.equal(rejected.statusCode, 409);
+  assert.equal(rejected.body.code, 'EDIT_LOCK_CONFLICT');
+  assert.equal(rejected.body.message, 'Your changes could not be saved. Please try again.');
+});

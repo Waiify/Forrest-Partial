@@ -1,18 +1,82 @@
 'use strict';
 
+const {
+  EDIT_LOCK_CONFLICT_CODE,
+  EDIT_LOCK_CONFLICT_MESSAGE,
+  acquireEditLock,
+  forceUnlockEditLock,
+  heartbeatEditLock,
+  releaseEditLock,
+} = require('../utils/editLocks');
+
 module.exports = function createReservationsController(context) {
   const {
-    Capsule,
     Reservation,
     User,
     audit,
     createReservationQrToken,
     crypto,
     getSettings,
+    findBookableSpace,
     mongoose,
     recordPaymentChange,
   } = context;
   return {
+    acquireReservationLock: async (req, res) => {
+      try {
+        const username = req.authUser.username;
+        const reservation = await acquireEditLock(Reservation, req.params.id, username);
+        if (reservation) {
+          return res.json({ locked: true, locked_by: username, locked_at: reservation.locked_at });
+        }
+
+        const current = await Reservation.findById(req.params.id).select('locked_by locked_at');
+        if (!current) return res.status(404).json({ message: 'Reservation not found' });
+        return res.status(423).json({
+          message: 'This reservation is being edited by another user.',
+          locked_by: current.locked_by || null,
+          locked_at: current.locked_at || null,
+        });
+      } catch (err) {
+        console.error('Could not acquire reservation edit lock:', err);
+        res.status(500).json({ message: 'Could not acquire reservation edit lock' });
+      }
+    },
+    heartbeatReservationLock: async (req, res) => {
+      try {
+        const result = await heartbeatEditLock(Reservation, req.params.id, req.authUser.username);
+        if (result.matchedCount) return res.json({ locked: true });
+        return res.status(409).json({ message: 'Reservation edit lock was lost' });
+      } catch (err) {
+        console.error('Could not refresh reservation edit lock:', err);
+        res.status(500).json({ message: 'Could not refresh reservation edit lock' });
+      }
+    },
+    releaseReservationLock: async (req, res) => {
+      try {
+        const released = await releaseEditLock(Reservation, req.params.id, req.authUser.username);
+        return res.json({ released });
+      } catch (err) {
+        console.error('Could not release reservation edit lock:', err);
+        res.status(500).json({ message: 'Could not release reservation edit lock' });
+      }
+    },
+    forceUnlockReservation: async (req, res) => {
+      try {
+        const result = await forceUnlockEditLock(Reservation, req.params.id);
+        if (!result.matchedCount) return res.status(404).json({ message: 'Reservation not found' });
+        await audit(req, {
+          action: 'reservation.lock_force_released',
+          description: `Force-released edit lock for reservation ${req.params.id}`,
+          entityType: 'reservation',
+          entityId: req.params.id,
+        });
+        return res.json({ released: true });
+      } catch (err) {
+        console.error('Could not force-release reservation edit lock:', err);
+        res.status(500).json({ message: 'Could not force-release reservation edit lock' });
+      }
+    },
     listReservations: async (req, res) => {
       try {
         const filter = req.authUser.role === 'customer' ? { customerId: req.authUser._id } : {};
@@ -200,11 +264,7 @@ module.exports = function createReservationsController(context) {
           .select('firstName lastName email');
         if (!customer) return res.status(404).json({ message: 'Customer not found or disabled' });
     
-        const capsule = await Capsule.findOne({
-          capsuleId: capsuleId.trim(),
-          isArchived: { $ne: true },
-          status: { $in: ['Available', 'Reserved'] },
-        }).select('capsuleId pricePerHour');
+        const capsule = await findBookableSpace(capsuleId.trim());
         if (!capsule) return res.status(409).json({ message: 'This capsule is unavailable for reservations' });
     
         const conflict = await Reservation.exists({
@@ -253,10 +313,10 @@ module.exports = function createReservationsController(context) {
     },
     updateReservation: async (req, res) => {
       try {
-        const { status, startAt, durationHours } = req.body;
+        const { status, startAt, durationHours, capsuleId } = req.body;
         const allowedStatuses = ['Pending', 'Confirmed', 'Checked in', 'Completed', 'Cancelled'];
         const activeStatuses = ['Pending', 'Confirmed', 'Checked in'];
-        const rescheduling = startAt !== undefined || durationHours !== undefined;
+        const rescheduling = startAt !== undefined || durationHours !== undefined || capsuleId !== undefined;
     
         if (status !== undefined && !allowedStatuses.includes(status)) {
           return res.status(400).json({ message: 'Invalid reservation status' });
@@ -265,7 +325,7 @@ module.exports = function createReservationsController(context) {
           return res.status(400).json({ message: 'Nothing to update' });
         }
     
-        const reservation = await Reservation.findById(req.params.id);
+        let reservation = await Reservation.findById(req.params.id);
         if (!reservation) return res.status(404).json({ message: 'Reservation not found' });
         const isCustomerOwner = req.authUser.role === 'customer'
           && String(req.authUser._id) === String(reservation.customerId);
@@ -276,11 +336,29 @@ module.exports = function createReservationsController(context) {
         if (req.authUser.role === 'customer' && status && status !== 'Cancelled') {
           return res.status(403).json({ message: 'Customers may only cancel their reservation' });
         }
+        if (capsuleId !== undefined && !canManage) {
+          return res.status(403).json({ message: 'Only staff may change the reserved space' });
+        }
     
         const nextStatus = status ?? reservation.status;
         let nextStart = reservation.startAt;
         let nextEnd = reservation.endAt;
         let nextHours = reservation.durationHours;
+        let nextCapsuleId = reservation.capsuleId;
+        let nextPricePerHour = reservation.pricePerHour;
+
+        if (
+          reservation.status === 'Cancelled' &&
+          activeStatuses.includes(nextStatus) &&
+          status !== undefined
+        ) {
+          if (reservation.startAt <= new Date()) {
+            return res.status(409).json({ message: 'A past reservation cannot be restored. Create a new reservation instead.' });
+          }
+          if (!(await findBookableSpace(reservation.capsuleId))) {
+            return res.status(409).json({ message: 'This space is unavailable and the reservation cannot be restored.' });
+          }
+        }
     
         if (rescheduling) {
           if (!['Pending', 'Confirmed'].includes(reservation.status)) {
@@ -304,12 +382,26 @@ module.exports = function createReservationsController(context) {
     
           nextEnd = new Date(nextStart.getTime() + nextHours * 60 * 60 * 1000);
         }
+
+        if (capsuleId !== undefined) {
+          if (typeof capsuleId !== 'string' || !capsuleId.trim()) {
+            return res.status(400).json({ message: 'Choose a valid space.' });
+          }
+          nextCapsuleId = capsuleId.trim();
+          if (nextCapsuleId !== reservation.capsuleId) {
+            const capsule = await findBookableSpace(nextCapsuleId);
+            if (!capsule) {
+              return res.status(409).json({ message: 'This space is unavailable for reservations.' });
+            }
+            nextPricePerHour = capsule.pricePerHour;
+          }
+        }
     
         // The capsule must be free during the (new) time
         if (activeStatuses.includes(nextStatus)) {
           const conflict = await Reservation.exists({
             _id: { $ne: reservation._id },
-            capsuleId: reservation.capsuleId,
+            capsuleId: nextCapsuleId,
             status: { $nin: ['Cancelled', 'Completed'] },
             startAt: { $lt: nextEnd },
             endAt: { $gt: nextStart },
@@ -320,12 +412,14 @@ module.exports = function createReservationsController(context) {
         }
     
         const previousStatus = reservation.status; // AUDIT: remember the old status
-        reservation.status = nextStatus;
+        const update = status !== undefined ? { status: nextStatus } : {};
         if (rescheduling) {
-          reservation.startAt = nextStart;
-          reservation.endAt = nextEnd;
-          reservation.durationHours = nextHours;
-          reservation.totalPrice = Number((reservation.pricePerHour * nextHours).toFixed(2));
+          update.capsuleId = nextCapsuleId;
+          update.startAt = nextStart;
+          update.endAt = nextEnd;
+          update.durationHours = nextHours;
+          update.pricePerHour = nextPricePerHour;
+          update.totalPrice = Number((nextPricePerHour * nextHours).toFixed(2));
         }
         if (rescheduling || previousStatus !== nextStatus) {
           if (
@@ -334,15 +428,44 @@ module.exports = function createReservationsController(context) {
             && (await getSettings()).qrCodeEnabled !== false
           ) {
             const { hash } = createReservationQrToken();
-            reservation.qrTokenHash = hash;
-            reservation.qrExpiresAt = nextEnd;
-            reservation.qrUsedAt = null;
+            update.qrTokenHash = hash;
+            update.qrExpiresAt = nextEnd;
+            update.qrUsedAt = null;
           } else if (nextStatus !== 'Confirmed' || rescheduling) {
-            reservation.qrTokenHash = null;
-            reservation.qrExpiresAt = null;
+            update.qrTokenHash = null;
+            update.qrExpiresAt = null;
           }
         }
-        await reservation.save();
+
+        const lockRequired = rescheduling && canManage;
+        if (lockRequired) {
+          reservation = await Reservation.findOneAndUpdate(
+            {
+              _id: reservation._id,
+              is_locked: 1,
+              locked_by: req.authUser.username,
+              status: reservation.status,
+            },
+            {
+              $set: {
+                ...update,
+                is_locked: 0,
+                locked_by: null,
+                locked_at: null,
+              },
+            },
+            { returnDocument: 'after', runValidators: true }
+          );
+          if (!reservation) {
+            return res.status(409).json({
+              code: EDIT_LOCK_CONFLICT_CODE,
+              message: EDIT_LOCK_CONFLICT_MESSAGE,
+            });
+          }
+        } else {
+          Object.assign(reservation, update);
+          await reservation.save();
+        }
     
         // AUDIT (logged under the customer who owns the reservation)
         if (rescheduling) {
@@ -352,7 +475,7 @@ module.exports = function createReservationsController(context) {
             description: `Rescheduled reservation for capsule ${reservation.capsuleId}`,
             entityType: 'reservation',
             entityId: reservation._id,
-            metadata: { startAt: nextStart, durationHours: nextHours },
+            metadata: { capsuleId: nextCapsuleId, startAt: nextStart, durationHours: nextHours },
           });
         }
         if (previousStatus !== nextStatus) {

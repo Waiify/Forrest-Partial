@@ -18,6 +18,13 @@ const LEGACY_STAFF_PERMISSIONS = {
   customers: ['view'],
 };
 
+// Existing customer accounts (no saved permissions) keep full access to their own areas.
+const LEGACY_CUSTOMER_PERMISSIONS = {
+  dashboard: ['view'],
+  reservations: ['view', 'create'],
+  spaces: ['view'],
+};
+
 module.exports = function createAuthMiddleware({ User, JWT_SECRET }) {
   async function findTokenUser(req) {
     const authorization = req.get('authorization') || '';
@@ -30,7 +37,7 @@ module.exports = function createAuthMiddleware({ User, JWT_SECRET }) {
       const user = await User.findOne({
         _id: payload.sub,
         status: { $ne: 'disabled' },
-      }).select('_id role firstName lastName email permissions');
+      }).select('_id role firstName lastName email username permissions');
       if (!user) return null;
       const staffEmails = new Set(
         (process.env.STAFF_EMAILS || '')
@@ -138,6 +145,7 @@ module.exports = function createAuthMiddleware({ User, JWT_SECRET }) {
   return {
     STAFF_PERMISSION_ACTIONS,
     LEGACY_STAFF_PERMISSIONS,
+    LEGACY_CUSTOMER_PERMISSIONS,
     findTokenUser,
     createLoginToken,
     requireLogin,

@@ -1,5 +1,15 @@
 'use strict';
 
+const { findAvailableUsername, usernameFromName } = require('../utils/usernames');
+const {
+  EDIT_LOCK_CONFLICT_CODE,
+  EDIT_LOCK_CONFLICT_MESSAGE,
+  acquireEditLock,
+  forceUnlockEditLock,
+  heartbeatEditLock,
+  releaseEditLock,
+} = require('../utils/editLocks');
+
 module.exports = function createUsersController(context) {
   const {
     User,
@@ -133,10 +143,7 @@ module.exports = function createUsersController(context) {
         // Bahinon ang full name: first name ug last name
         const [firstName, ...rest] = name.trim().split(' ');
     
-        // Maghimo og unique username gikan sa email
-        const base = lowerEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'staff';
-        let username = base, n = 0;
-        while (await User.exists({ username })) username = base + (++n);
+        const username = await findAvailableUsername(User, usernameFromName(firstName, 'staff'));
     
         const user = await User.create({
           firstName,
@@ -169,11 +176,31 @@ module.exports = function createUsersController(context) {
           return res.status(400).json({ message: 'Invalid status' });
         }
         const user = await User.findOneAndUpdate(
-          { _id: req.params.id, role: 'staff' },
-          { status },
+          {
+            _id: req.params.id,
+            role: 'staff',
+            is_locked: 1,
+            locked_by: req.authUser.username,
+          },
+          {
+            $set: {
+              status,
+              is_locked: 0,
+              locked_by: null,
+              locked_at: null,
+            },
+          },
           { returnDocument: 'after' }
         );
-        if (!user) return res.status(404).json({ message: 'Not found' });
+        if (!user) {
+          if (!(await User.exists({ _id: req.params.id, role: 'staff' }))) {
+            return res.status(404).json({ message: 'Not found' });
+          }
+          return res.status(409).json({
+            code: EDIT_LOCK_CONFLICT_CODE,
+            message: EDIT_LOCK_CONFLICT_MESSAGE,
+          });
+        }
     
         // AUDIT
         await audit(req, {
@@ -187,6 +214,59 @@ module.exports = function createUsersController(context) {
       } catch (err) {
         console.error(err);
         res.status(500).json({ message: 'Server error' });
+      }
+    },
+    acquireManagedUserLock: async (req, res) => {
+      try {
+        const username = req.authUser.username;
+        const user = await acquireEditLock(User, req.params.id, username);
+        if (user) return res.json({ locked: true, locked_by: username, locked_at: user.locked_at });
+
+        const current = await User.findById(req.params.id).select('locked_by locked_at');
+        if (!current) return res.status(404).json({ message: 'User not found' });
+        return res.status(423).json({
+          message: 'This account is being edited by another administrator.',
+          locked_by: current.locked_by || null,
+          locked_at: current.locked_at || null,
+        });
+      } catch (err) {
+        console.error('Could not acquire user edit lock:', err);
+        res.status(500).json({ message: 'Could not acquire user edit lock' });
+      }
+    },
+    heartbeatManagedUserLock: async (req, res) => {
+      try {
+        const result = await heartbeatEditLock(User, req.params.id, req.authUser.username);
+        if (result.matchedCount) return res.json({ locked: true });
+        return res.status(409).json({ message: 'User edit lock was lost' });
+      } catch (err) {
+        console.error('Could not refresh user edit lock:', err);
+        res.status(500).json({ message: 'Could not refresh user edit lock' });
+      }
+    },
+    releaseManagedUserLock: async (req, res) => {
+      try {
+        const released = await releaseEditLock(User, req.params.id, req.authUser.username);
+        return res.json({ released });
+      } catch (err) {
+        console.error('Could not release user edit lock:', err);
+        res.status(500).json({ message: 'Could not release user edit lock' });
+      }
+    },
+    forceUnlockManagedUser: async (req, res) => {
+      try {
+        const result = await forceUnlockEditLock(User, req.params.id);
+        if (!result.matchedCount) return res.status(404).json({ message: 'User not found' });
+        await audit(req, {
+          action: 'user.lock_force_released',
+          description: `Force-released edit lock for user ${req.params.id}`,
+          entityType: 'user',
+          entityId: req.params.id,
+        });
+        return res.json({ released: true });
+      } catch (err) {
+        console.error('Could not force-release user edit lock:', err);
+        res.status(500).json({ message: 'Could not force-release user edit lock' });
       }
     },
     listManagedUsers: async (req, res) => {
@@ -231,11 +311,8 @@ module.exports = function createUsersController(context) {
             return res.status(codeFailure.status).json({ message: codeFailure.message });
           }
         }
-        const permissions = role === 'staff' ? normalizeStaffPermissions(req.body.permissions) : {};
-        const usernameBase = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') || 'user';
-        let username = usernameBase;
-        let suffix = 0;
-        while (await User.exists({ username })) username = `${usernameBase}${++suffix}`;
+        const permissions = role === 'admin' ? {} : normalizeStaffPermissions(req.body.permissions || {});
+        const username = await findAvailableUsername(User, usernameFromName(firstName, 'user'));
     
         const user = await User.create({
           firstName,
@@ -289,10 +366,10 @@ module.exports = function createUsersController(context) {
             }
           }
           update.role = req.body.role;
-          if (req.body.role === 'staff') {
+          if (['staff', 'customer'].includes(req.body.role)) {
             const permissions = req.body.permissions !== undefined
               ? req.body.permissions
-              : user.role === 'staff' ? user.permissions : {};
+              : ['staff', 'customer'].includes(user.role) ? user.permissions : {};
             update.permissions = normalizeStaffPermissions(permissions || {});
           } else {
             update.permissions = {};
@@ -328,8 +405,8 @@ module.exports = function createUsersController(context) {
           }
         }
         if (req.body.permissions !== undefined) {
-          if ((req.body.role ?? user.role) !== 'staff') {
-            return res.status(400).json({ message: 'Custom permissions can only be assigned to staff accounts' });
+          if (effectiveRole === 'admin') {
+            return res.status(400).json({ message: 'Admin accounts always have full access' });
           }
           if (req.body.role === undefined) {
             update.permissions = normalizeStaffPermissions(req.body.permissions);
@@ -338,14 +415,30 @@ module.exports = function createUsersController(context) {
         if (Object.keys(update).length === 0) {
           return res.status(400).json({ message: 'No account changes provided' });
         }
-        Object.assign(user, update);
-        await user.save();
+        const updatedUser = await User.findOneAndUpdate(
+          { _id: req.params.id, is_locked: 1, locked_by: req.authUser.username },
+          {
+            $set: {
+              ...update,
+              is_locked: 0,
+              locked_by: null,
+              locked_at: null,
+            },
+          },
+          { returnDocument: 'after', runValidators: true }
+        );
+        if (!updatedUser) {
+          return res.status(409).json({
+            code: EDIT_LOCK_CONFLICT_CODE,
+            message: EDIT_LOCK_CONFLICT_MESSAGE,
+          });
+        }
         await audit(req, {
-          userId: user._id,
+          userId: updatedUser._id,
           action: 'user.access_updated',
-          description: `Updated access for ${user.email}`,
+          description: `Updated access for ${updatedUser.email}`,
           entityType: 'user',
-          entityId: user._id,
+          entityId: updatedUser._id,
           metadata: {
             role: roleChanged ? { from: previousRole, to: update.role } : undefined,
             status: statusChanged ? { from: previousStatus, to: update.status } : undefined,
@@ -353,7 +446,7 @@ module.exports = function createUsersController(context) {
             permissions: update.permissions,
           },
         });
-        res.json(toManagedUser(user));
+        res.json(toManagedUser(updatedUser));
       } catch (err) {
         if (err.message?.startsWith('Staff permissions') || err.message?.startsWith('Unknown permission') || err.message?.startsWith('Invalid permissions')) {
           return res.status(400).json({ message: err.message });

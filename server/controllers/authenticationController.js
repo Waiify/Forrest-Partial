@@ -1,8 +1,12 @@
 'use strict';
 
+const { findAvailableUsername, usernameFromEmail, usernameFromName } = require('../utils/usernames');
+const googleSignInFailureRateLimit = require('../middleware/googleSignInFailureRateLimit');
+
 module.exports = function createAuthenticationController(context) {
   const {
     LEGACY_STAFF_PERMISSIONS,
+    LEGACY_CUSTOMER_PERMISSIONS,
     SettingsUnlockSession,
     User,
     audit,
@@ -18,6 +22,24 @@ module.exports = function createAuthenticationController(context) {
     getSettings,
   } = context;
   return {
+    // Live session lookup so the UI can refresh role/permissions without a re-login.
+    getCurrentUser: async (req, res) => {
+      const user = req.authUser;
+      if (!user) return res.status(401).json({ message: 'Login required' });
+      return res.json({
+        id: user._id,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+        permissions: user.role !== 'admin' && user.permissions && Object.keys(user.permissions).length
+          ? user.permissions
+          : user.role === 'staff'
+            ? LEGACY_STAFF_PERMISSIONS
+            : user.role === 'customer' ? LEGACY_CUSTOMER_PERMISSIONS : {},
+      });
+    },
     verifyCaptcha: async (req, res) => {
       const { token } = req.body;
       if (!(await getSettings()).recaptchaEnabled) return res.json({ success: true, skipped: true });
@@ -117,6 +139,18 @@ module.exports = function createAuthenticationController(context) {
           const codeFailure = await checkAdminCode(req, String(user._id), adminCode, 'auth.admin_code_failed');
           if (codeFailure) return res.status(codeFailure.status).json({ message: codeFailure.message });
         }
+
+        if (user.username.toLowerCase() === usernameFromEmail(normalizedEmail).toLowerCase()) {
+          const preferredUsername = await findAvailableUsername(
+            User,
+            usernameFromName(user.firstName, 'user'),
+            user._id
+          );
+          if (preferredUsername !== user.username) {
+            user.username = preferredUsername;
+            await user.save();
+          }
+        }
     
         // AUDIT
         await audit(req, { userId: user._id, action: 'auth.login', description: `Logged in as ${role}` });
@@ -130,9 +164,11 @@ module.exports = function createAuthenticationController(context) {
             email: user.email,
             username: user.username,
             role,
-            permissions: role === 'staff' && user.permissions && Object.keys(user.permissions).length
+            permissions: role !== 'admin' && user.permissions && Object.keys(user.permissions).length
               ? user.permissions
-              : role === 'staff' ? LEGACY_STAFF_PERMISSIONS : {},
+              : role === 'staff'
+                ? LEGACY_STAFF_PERMISSIONS
+                : role === 'customer' ? LEGACY_CUSTOMER_PERMISSIONS : {},
           },
         });
       } catch (err) {
@@ -145,8 +181,17 @@ module.exports = function createAuthenticationController(context) {
         if (!(await getSettings()).googleAuthEnabled) {
           return res.status(403).json({ message: 'Google sign-in is currently disabled' });
         }
-        const decoded = await getAuth().verifyIdToken(req.body.idToken);
-        if (!decoded.email_verified) return res.status(401).json({ message: 'Email not verified' });
+        let decoded;
+        try {
+          decoded = await getAuth().verifyIdToken(req.body.idToken);
+        } catch (err) {
+          googleSignInFailureRateLimit.recordFailure(req);
+          throw err;
+        }
+        if (!decoded.email_verified) {
+          googleSignInFailureRateLimit.recordFailure(req);
+          return res.status(401).json({ message: 'Email not verified' });
+        }
     
         const email = decoded.email.toLowerCase();
         let user = await User.findOne({ email });

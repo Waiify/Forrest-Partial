@@ -14,9 +14,9 @@ const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const fs = require('fs');
-const registerTransactions = require('./Reports');
-const registerAuditLog = require('./AuditLogs');
-const registerGoogleDrive = require('./GoogleDrive');
+const registerTransactions = require('./routes/reportRoutes');
+const registerAuditLog = require('./routes/auditLogRoutes');
+const registerGoogleDrive = require('./routes/googleDriveRoutes');
 const createAuthMiddleware = require('./middleware/auth');
 const createSettingsAccess = require('./middleware/settingsAccess');
 const createIntegrationKeyValidationMiddleware = require('./middleware/validateIntegrationKeys');
@@ -81,7 +81,7 @@ function usingCustomGoogleAuthKey() {
 function getGoogleAuthApiKey() {
   return usingCustomGoogleAuthKey()
     ? process.env.FIREBASE_CUSTOM_API_KEY || process.env.CUSTOM_FIREBASE_API_KEY
-    : require('../src/firebase.config.json').apiKey;
+    : process.env.VITE_FIREBASE_API_KEY || '';
 }
 
 // Created on every send, so changes apply without restarting the server
@@ -89,11 +89,34 @@ function createTransporter() {
   return nodemailer.createTransport({ service: 'gmail', auth: getMailAuth() });
 }
 
+function getFirebaseServiceAccount() {
+  const encoded = process.env.FIREBASE_SERVICE_ACCOUNT_BASE64;
+  if (!encoded) throw new Error('FIREBASE_SERVICE_ACCOUNT_BASE64 is missing from server/.env');
+  try {
+    return JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_BASE64 in server/.env is invalid');
+  }
+}
+
 initializeApp({
-  credential: cert(require('./serviceAccountKey.json')),
+  credential: cert(getFirebaseServiceAccount()),
 });
 
 const app = express();
+// Keep the existing /api routes working while exposing the same handlers under
+// /api/v1. Rewriting before route registration lets the versioned and legacy
+// paths share one implementation, including routes registered by route modules.
+const API_VERSION = 'v1';
+
+app.use((req, res, next) => {
+  if (req.path === `/api/${API_VERSION}` || req.path.startsWith(`/api/${API_VERSION}/`)) {
+    req.url = req.url.replace(`/api/${API_VERSION}`, '/api');
+    res.setHeader('X-API-Version', API_VERSION);
+    req.apiVersion = API_VERSION;
+  }
+  next();
+});
 const trustedProxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
 if (!Number.isInteger(trustedProxyHops) || trustedProxyHops < 0) {
   throw new Error('TRUST_PROXY_HOPS must be a non-negative integer');
@@ -124,6 +147,9 @@ const User = mongoose.model('User', new mongoose.Schema({
 
   // Disable / Enable sa Management page
   status:    { type: String, enum: ['active', 'disabled'], default: 'active' },
+  is_locked: { type: Number, enum: [0, 1], default: 0 },
+  locked_by: { type: String, default: null },
+  locked_at: { type: Date, default: null },
 }, { timestamps: true }), 'Users');
 
 const SettingsOtpChallenge = mongoose.model('SettingsOtpChallenge', new mongoose.Schema({
@@ -156,6 +182,7 @@ const AdminCodeAttempt = mongoose.model('AdminCodeAttempt', new mongoose.Schema(
 const {
   STAFF_PERMISSION_ACTIONS,
   LEGACY_STAFF_PERMISSIONS,
+  LEGACY_CUSTOMER_PERMISSIONS,
   findTokenUser,
   createLoginToken,
   requireLogin,
@@ -252,7 +279,9 @@ function toManagedUser(user) {
     status: user.status || 'active',
     permissions: user.role === 'staff' && (!user.permissions || !Object.keys(user.permissions).length)
       ? LEGACY_STAFF_PERMISSIONS
-      : user.permissions || {},
+      : user.role === 'customer' && (!user.permissions || !Object.keys(user.permissions).length)
+        ? LEGACY_CUSTOMER_PERMISSIONS
+        : user.permissions || {},
     createdAt: user.createdAt,
   };
 }
@@ -270,6 +299,10 @@ const Capsule = mongoose.model('Capsule', new mongoose.Schema({
     default: 'Available',
   },
   isArchived:   { type: Boolean, default: false },
+  is_locked:    { type: Number, enum: [0, 1], default: 0 },
+  // Keep legacy ObjectId lock owners readable; new locks store usernames.
+  locked_by:    { type: mongoose.Schema.Types.Mixed, default: null },
+  locked_at:    { type: Date, default: null },
 }, { timestamps: true }), 'Capsules');
 
 // ROOMS: every room type (Study Room, VIP Room, ...) keeps its spaces in its own collection.
@@ -327,19 +360,6 @@ async function findSpaceRoom(capsuleId) {
   return null;
 }
 
-// Updates the space wherever it lives and returns it tagged with its room
-async function updateSpace(capsuleId, update) {
-  for (const r of await getRooms()) {
-    const doc = await spaceModel(r.collectionName).findOneAndUpdate(
-      { capsuleId },
-      update,
-      { returnDocument: 'after', runValidators: true }
-    );
-    if (doc) return { ...doc.toObject(), room: r.name };
-  }
-  return null;
-}
-
 // Finds a space (in any room) that can still be booked (used by reservations)
 async function findBookableSpace(capsuleId) {
   for (const r of await getRooms()) {
@@ -390,6 +410,9 @@ const Reservation = mongoose.model('Reservation', new mongoose.Schema({
   qrUsedAt:      { type: Date },
   // Payment tracking (monitored on the admin Reservation page)
   paymentStatus: { type: String, enum: ['Unpaid', 'Paid', 'Refunded'], default: 'Unpaid' },
+  is_locked:     { type: Number, enum: [0, 1], default: 0 },
+  locked_by:     { type: String, default: null },
+  locked_at:     { type: Date, default: null },
 }, { timestamps: true }), 'Reservations');
 
 function createReservationQrToken() {
@@ -487,14 +510,7 @@ function removeEnvVar(key) {
 }
 
 function getOriginalGoogleMapsApiKey() {
-  if (process.env.VITE_GOOGLE_MAPS_API_KEY) return process.env.VITE_GOOGLE_MAPS_API_KEY;
-  try {
-    const rootEnv = require('dotenv').parse(fs.readFileSync(__dirname + '/../.env'));
-    return rootEnv.VITE_GOOGLE_MAPS_API_KEY || '';
-  } catch (err) {
-    if (err.code === 'ENOENT') return '';
-    throw err;
-  }
+  return process.env.VITE_GOOGLE_MAPS_API_KEY || '';
 }
 
 function hasCustomGoogleMapsKey() {
@@ -548,29 +564,12 @@ function credentialsPayload() {
 
 // Client API keys are required by the browser SDKs; they are public identifiers, not secrets.
 
-// Archive / restore a space in whichever room holds it
-async function setArchived(req, res, value) {
-  try {
-    const capsule = await updateSpace(req.params.id, { isArchived: value });
-    if (!capsule) return res.status(404).json({ message: 'Capsule not found' });
-    await audit(req, {
-      action: value ? 'capsule.archive' : 'capsule.restore',
-      description: `${value ? 'Archived' : 'Restored'} capsule ${capsule.capsuleId}`,
-      entityType: 'capsule',
-      entityId: capsule._id,
-    });
-    res.json(capsule);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Request failed' });
-  }
-}
-
 const routeContext = {
   Capsule,
   DEFAULT_ROOM_NAME,
   JWT_SECRET,
   LEGACY_STAFF_PERMISSIONS,
+  LEGACY_CUSTOMER_PERMISSIONS,
   Reservation,
   SETTING_KEYS,
   Settings,
@@ -621,13 +620,11 @@ const routeContext = {
   requireStaffPermission,
   saveGoogleDriveCustomCredentials,
   sendSettingsOtp,
-  setArchived,
   setEnvVar,
   spaceModel,
   switchGoogleDriveCredentialSource,
   toManagedUser,
   toStaff,
-  updateSpace,
   validRoomName,
   verifyAdminCode,
 };
