@@ -9,6 +9,10 @@ const Capsule = mongoose.model('Capsule', new mongoose.Schema({
   room:         { type: String, default: 'Capsule Pods' },
   type:         { type: String, enum: ['Standard', 'Premium'], default: 'Standard' },
   pricePerHour: { type: Number, required: true, min: 0 },
+  images: {
+    type: [{ fileId: { type: String, required: true }, name: String, mimeType: String, url: { type: String, required: true } }],
+    default: [],
+  },
   status: {
     type: String,
     enum: ['Available', 'Reserved', 'Occupied', 'Coming Soon', 'Under Maintenance'],

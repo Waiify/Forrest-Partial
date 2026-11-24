@@ -1,13 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import pageBackground from "../../assets/page_background.jpeg";
+import { BedSingle, ChevronLeft, ChevronRight } from "lucide-react";
 
 import StaffHeader from "../components/StaffHeader.jsx";
 import StaffSidebar from "../components/StaffSidebar.jsx";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
+import { CAPSULES as STATIC_CAPSULES } from "../../customer/data/customerDashboardData.js";
+import { getServicePhotos } from "../../customer/data/servicePhotos.js";
 
-const API = "http://localhost:5000/api";
+const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
+
+function apiHeaders() {
+  const token = sessionStorage.getItem("token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 const ROUTES = {
   Dashboard: "/StaffDashboard",
@@ -47,13 +56,14 @@ const LEGEND = [
 
 // Keys are the exact status strings stored in the database
 const STATUS_CONFIG = {
-  "Available": { label: "Available", tile: "bg-[#82cdb9] text-[#39745f]" },
-  "Reserved": { label: "Reserved", tile: "bg-[#f4b957] text-[#8b682d]" },
-  "Occupied": { label: "Occupied", tile: "bg-[#a96be3] text-[#5f3c85]" },
-  "Coming Soon": { label: "Coming Soon", tile: "bg-[#ead86d] text-[#7a6d1f]" },
+  "Available": { label: "Available", tile: "bg-[#86D0BB]", text: "text-[#0B3B2A]" },
+  "Reserved": { label: "Reserved", tile: "bg-[#F0B65A]", text: "text-[#4A3208]" },
+  "Occupied": { label: "Occupied", tile: "bg-[#B27DEB]", text: "text-[#2C1250]" },
+  "Coming Soon": { label: "Coming Soon", tile: "bg-[#EAD86D]", text: "text-[#4A430F]" },
   "Under Maintenance": {
     label: "Maintenance",
-    tile: "bg-[#df6267] text-[#8d363b]",
+    tile: "bg-[#E06666]",
+    text: "text-[#4A1010]",
   },
 };
 
@@ -64,71 +74,110 @@ const MAX_TILES = 3;
 function mapRecord(c) {
   return {
     id: `${c.room}-${c.capsuleId}`,
+    capsuleId: c.capsuleId,
     name: c.capsuleName,
     status: c.status,
     category: c.room,
     image: c.image,
+    images: c.images,
   };
 }
 
-// One small box. Later: give a room an `image` and it renders a picture instead.
-function SpaceTile({ room }) {
+// Status tile shown over the room photo.
+function SpaceTile({ room, onClick, canView }) {
   const config = STATUS_CONFIG[room.status] ?? STATUS_CONFIG["Available"];
 
-  if (room.image) {
-    return (
-      <div className="relative h-[88px] w-[88px] overflow-hidden rounded-[14px] shadow-sm">
-        <img
-          src={room.image}
-          alt={room.name}
-          className="h-full w-full object-cover"
-        />
-        <span
-          className={`absolute bottom-0 w-full py-0.5 text-center text-[9px] font-medium ${config.tile}`}
-        >
-          {room.name} · {config.label}
-        </span>
-      </div>
-    );
-  }
-
   return (
-    <div
-      className={`flex h-[88px] w-[88px] flex-col items-center justify-center rounded-[14px] shadow-sm ${config.tile}`}
+    <button
+      type="button"
+      onClick={() => canView && onClick(room.category)}
+      disabled={!canView}
+      title={canView ? `${room.name} · ${config.label}` : "You don't have permission to open this page."}
+      className={`flex h-[104px] w-[112px] shrink-0 flex-col items-center justify-center rounded-[14px] shadow-sm transition ${config.tile} ${config.text} ${canView ? "hover:-translate-y-0.5 hover:shadow-md" : "cursor-not-allowed opacity-60"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B3B2A]`}
     >
-      <span className="text-[19px] font-medium leading-none">{room.name}</span>
-      <span className="mt-1 text-[9px] font-medium">{config.label}</span>
-    </div>
+      <span className="px-1 text-center text-[19px] font-medium leading-none">{room.name}</span>
+      <span className="mt-1 px-1 text-center text-[9px] font-medium leading-tight">{config.label}</span>
+    </button>
   );
 }
 
 function CategoryCard({ title, rooms, onView, canView = true }) {
   const shown = rooms.slice(0, MAX_TILES);
   const showAll = rooms.length > 1;
+  const allItemImages = rooms.flatMap((item) => (Array.isArray(item.images) ? item.images : []));
+  const roomImages = getServicePhotos({
+    room: title,
+    capsuleId: rooms[0]?.capsuleId,
+    capsuleName: rooms[0]?.name,
+    images: allItemImages,
+  });
+  const images = roomImages.length
+    ? roomImages
+    : title === "Capsule Pods" && STATIC_CAPSULES[0]?.image
+      ? [STATIC_CAPSULES[0].image]
+      : [];
+  const imageKey = images.join("|");
+  const [imageIndex, setImageIndex] = useState(0);
+  const touchStartX = useRef(null);
+
+  useEffect(() => setImageIndex(0), [imageKey]);
+
+  const movePhoto = (direction) => {
+    if (images.length < 2) return;
+    setImageIndex((current) => (current + direction + images.length) % images.length);
+  };
+  const isCompactRoom = title === "Study Room" || title === "Capsule Pods";
 
   return (
-    <div className="min-h-[170px] rounded-[20px] bg-[#b3b3b3] px-4 pb-5 pt-4">
-      <div className="mb-3 flex items-start justify-between">
-        <h3 className="text-[17px] font-bold text-[#0b4d2c]">{title}</h3>
+    <div className={`relative isolate overflow-hidden rounded-[20px] bg-[#b3b3b3] px-4 pb-5 pt-4 ${isCompactRoom ? "h-[180px]" : "min-h-[170px]"}`}>
+      <div
+        className="absolute inset-0 overflow-hidden rounded-[20px] bg-gradient-to-br from-[#DCEDE4] to-[#BFDCCB]"
+        onTouchStart={(event) => { touchStartX.current = event.touches[0]?.clientX ?? null; }}
+        onTouchEnd={(event) => {
+          const startX = touchStartX.current;
+          const endX = event.changedTouches[0]?.clientX;
+          touchStartX.current = null;
+          if (startX == null || endX == null || Math.abs(startX - endX) < 40) return;
+          movePhoto(endX < startX ? 1 : -1);
+        }}
+      >
+        {images.length ? (
+          <img src={images[imageIndex]} alt={`${title} room`} className="h-full w-full scale-105 select-none object-cover blur-[2px]" draggable="false" />
+        ) : (
+          <div className="flex h-full items-center justify-center text-[#4D8067]"><BedSingle className="h-12 w-12" /></div>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/30 to-black/20" />
+        {images.length > 1 && (
+          <>
+            <button type="button" aria-label={`Previous ${title} photo`} onClick={() => movePhoto(-1)} className="absolute left-2 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white shadow-lg transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><ChevronLeft className="h-5 w-5" /></button>
+            <button type="button" aria-label={`Next ${title} photo`} onClick={() => movePhoto(1)} className="absolute right-2 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white shadow-lg transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><ChevronRight className="h-5 w-5" /></button>
+            <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white">{imageIndex + 1} / {images.length}</span>
+          </>
+        )}
+      </div>
+      <div className="relative z-10 mb-3 flex min-h-7 items-center justify-between gap-3">
+        <h3 className="text-[17px] font-bold leading-tight text-white drop-shadow-md">
+          {title}{" "}<span className="text-[12px] font-semibold text-white/90">({rooms.length})</span>
+        </h3>
         <button
           type="button"
           onClick={() => { if (canView) onView(title); }}
           disabled={!canView}
           title={canView ? undefined : "You don't have permission to open this page."}
-          className={`text-[12px] font-bold text-white ${canView ? "hover:underline" : "cursor-not-allowed opacity-40"}`}
+          className={`shrink-0 text-[12px] font-bold text-white drop-shadow-md ${canView ? "hover:underline" : "cursor-not-allowed opacity-40"}`}
         >
           {showAll ? "View All" : "View"}
         </button>
       </div>
 
       {shown.length === 0 ? (
-        <div className="py-6 text-center text-[12px] text-white/80">
+        <div className="relative z-10 py-6 text-center text-[12px] text-white drop-shadow-md">
           No services to show
         </div>
       ) : (
-        <div className="flex flex-wrap justify-center gap-3">
+        <div className={`relative z-10 flex flex-wrap justify-center gap-3 ${isCompactRoom ? "max-h-[108px] overflow-y-auto" : ""}`}>
           {shown.map((room) => (
-            <SpaceTile key={room.id} room={room} />
+            <SpaceTile key={room.id} room={room} onClick={onView} canView={canView} />
           ))}
         </div>
       )}
@@ -137,7 +186,7 @@ function CategoryCard({ title, rooms, onView, canView = true }) {
 }
 
 // Display only: no editing happens here
-function SpaceStatus({ rooms, categories, loading, onView, canView = true }) {
+function SpaceStatus({ rooms, categories, loading, loadError, onView, canView = true }) {
   const [filter, setFilter] = useState("all");
 
   const visibleRooms =
@@ -151,6 +200,13 @@ function SpaceStatus({ rooms, categories, loading, onView, canView = true }) {
       <p className="text-[12px] text-slate-400">
         Updates automatically as reservations change
       </p>
+      {loadError && (
+        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {loadError.includes("429")
+            ? "The service list was refreshed too often. Wait a minute for it to refresh again."
+            : `${loadError} Check that the backend is running and VITE_API_URL points to it.`}
+        </div>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-5">
         {LEGEND.map(({ status, label, dot }) => {
@@ -205,6 +261,7 @@ export default function StaffSpacesandServicesAvailability() {
   // Start with the default rooms so cards show right away
   const [categories, setCategories] = useState(DEFAULT_ROOMS);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const active =
     Object.entries(ROUTES).find(
@@ -235,11 +292,11 @@ export default function StaffSpacesandServicesAvailability() {
 
     try {
       const [spacesRes, roomsRes] = await Promise.all([
-        fetch(`${API}/capsules?archived=false&scope=all`),
-        fetch(`${API}/capsules/rooms`).catch(() => null),
+        fetch(`${API}/capsules?archived=false&scope=all`, { headers: apiHeaders(), cache: "no-store" }),
+        fetch(`${API}/capsules/rooms`, { headers: apiHeaders(), cache: "no-store" }).catch(() => null),
       ]);
 
-      if (!spacesRes.ok) throw new Error(`capsules -> ${spacesRes.status}`);
+      if (!spacesRes.ok) throw new Error(`Could not load services (${spacesRes.status}).`);
       const data = await spacesRes.json();
       if (!Array.isArray(data)) throw new Error("capsules did not return a list");
 
@@ -254,23 +311,30 @@ export default function StaffSpacesandServicesAvailability() {
       const extras = [
         ...new Set([...serverRooms, ...rows.map((r) => r.category)]),
       ]
-        .filter((r) => r && !DEFAULT_ROOMS.includes(r))
+        .filter((r) => r && String(r).trim().toLowerCase() !== "try room" && !DEFAULT_ROOMS.includes(r))
         .sort((a, b) => a.localeCompare(b));
 
       setSpaces(rows);
       setCategories([...DEFAULT_ROOMS, ...extras]);
+      setLoadError("");
     } catch (err) {
-      console.warn("Could not load spaces:", err);
+      console.warn("Could not load spaces from the configured API:", err);
+      setLoadError(err.message || "Could not load services from the backend.");
     } finally {
       setLoading(false);
     }
   }
 
-  // Initial load + refresh every 5 seconds so changes appear automatically
+  // Refresh frequently enough for new services to appear while staying under the shared API limit.
   useEffect(() => {
+    const refreshSpaces = () => { void loadSpaces(false); };
     loadSpaces(true);
-    const timer = setInterval(() => loadSpaces(false), 5000);
-    return () => clearInterval(timer);
+    const timer = setInterval(refreshSpaces, 15000);
+    window.addEventListener("focus", refreshSpaces);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refreshSpaces);
+    };
   }, []);
 
   return (
@@ -300,6 +364,7 @@ export default function StaffSpacesandServicesAvailability() {
               rooms={spaces}
               categories={categories}
               loading={loading}
+              loadError={loadError}
               onView={handleView}
               canView={canManageSpaces}
             />

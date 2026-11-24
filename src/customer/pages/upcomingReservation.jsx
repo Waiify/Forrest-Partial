@@ -54,7 +54,7 @@ export default function UpcomingReservation({
           </p>
 
           <p className="mt-1 text-sm text-[#6F8E7F]">
-            Book a capsule to get started.
+            Book a service to get started.
           </p>
         </div>
       ) : (
@@ -83,7 +83,7 @@ export default function UpcomingReservation({
             {/* Capsule name ug status */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xl font-bold text-[#0B3B2A]">
-                {reservation.capsule}
+                {reservation.capsuleName || reservation.capsule}
               </span>
 
               <StatusBadge

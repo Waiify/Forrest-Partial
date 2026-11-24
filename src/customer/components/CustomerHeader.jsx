@@ -6,7 +6,7 @@ import confirmLogout from "../../shared/components/confirmLogout.js";
 
 const CUSTOMER_PAGE_DESCRIPTIONS = {
   Dashboard: "Overview of your reservations, notifications, and recent activity",
-  "Book a Capsule": "Browse available capsules and submit a reservation request",
+  "Book Services": "Browse rooms and capsules, then submit a reservation request",
   "My Reservation": "View and manage your current reservations",
   "Capsule Availability": "Check capsule availability before selecting a booking time",
   History: "Review your completed and past reservations",

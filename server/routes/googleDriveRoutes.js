@@ -21,6 +21,7 @@ const SUPPORTED_MIME_TYPES = new Set([
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
+const SUPPORTED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function configurationError(message) {
   return Object.assign(new Error(message), { status: 503 });
@@ -39,6 +40,7 @@ module.exports = function registerGoogleDrive(app, {
     encryptedTokens: { type: String, required: true },
     accountEmail: { type: String, required: true },
     folderId: String,
+    serviceImagesFolderId: String,
   }, { collection: 'GoogleDriveConnections' });
   const oauthStateSchema = new mongoose.Schema({
     stateHash: { type: String, required: true, unique: true },
@@ -327,10 +329,10 @@ module.exports = function registerGoogleDrive(app, {
     return data;
   }
 
-  async function getOrCreateFolder(client, connection) {
-    if (connection.folderId) return connection.folderId;
+  async function getOrCreateFolder(client, connection, folderName = 'Forrest Reports', cacheField = 'folderId') {
+    if (connection[cacheField]) return connection[cacheField];
 
-    const query = encodeURIComponent(`name = 'Forrest Reports' and mimeType = '${FOLDER_MIME_TYPE}' and trashed = false`);
+    const query = encodeURIComponent(`name = '${folderName}' and mimeType = '${FOLDER_MIME_TYPE}' and trashed = false`);
     const listResponse = await authorizedFetch(
       client,
       `https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name)&pageSize=10`
@@ -341,13 +343,13 @@ module.exports = function registerGoogleDrive(app, {
       const createResponse = await authorizedFetch(client, 'https://www.googleapis.com/drive/v3/files?fields=id,name', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Forrest Reports', mimeType: FOLDER_MIME_TYPE }),
+        body: JSON.stringify({ name: folderName, mimeType: FOLDER_MIME_TYPE }),
       });
       folder = await parseDriveResponse(createResponse, 'create the reports folder');
     }
     if (!folder?.id) throw new Error('Google Drive did not return a reports folder ID.');
 
-    connection.folderId = folder.id;
+    connection[cacheField] = folder.id;
     await connection.save();
     return folder.id;
   }
@@ -386,6 +388,102 @@ module.exports = function registerGoogleDrive(app, {
     const uploaded = await parseDriveResponse(response, 'upload the report');
     if (!uploaded.id) throw new Error('Google Drive did not confirm the report upload.');
     return { status: 'uploaded', fileId: uploaded.id };
+  }
+
+  async function uploadServiceImageToDrive({ buffer, filename, mimeType }) {
+    if (!Buffer.isBuffer(buffer) || !buffer.length) throw new TypeError('Choose a non-empty image file.');
+    if (!SUPPORTED_IMAGE_MIME_TYPES.has(mimeType)) throw new TypeError('Use a JPG, PNG, or WebP image.');
+    if (typeof filename !== 'string' || !filename.trim() || /[/\\\r\n]/.test(filename)) {
+      throw new TypeError('A valid image filename is required.');
+    }
+    if ((await getSettings()).googleDriveEnabled === false) {
+      throw configurationError('Google Drive uploads are turned off in Settings.');
+    }
+
+    const connected = await getConnectionClient();
+    if (!connected) throw configurationError('Connect Google Drive before uploading service images.');
+
+    const { client, connection } = connected;
+    const folderId = await getOrCreateFolder(client, connection, 'Forrest Service Images', 'serviceImagesFolderId');
+    const boundary = `forrest-image-${crypto.randomBytes(16).toString('hex')}`;
+    const metadata = JSON.stringify({ name: filename, mimeType, parents: [folderId] });
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
+      buffer,
+      Buffer.from(`\r\n--${boundary}--`),
+    ]);
+    const response = await authorizedFetch(
+      client,
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body,
+      }
+    );
+    const uploaded = await parseDriveResponse(response, 'upload the service image');
+    if (!uploaded.id) throw new Error('Google Drive did not confirm the image upload.');
+
+    const permissionResponse = await authorizedFetch(
+      client,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(uploaded.id)}/permissions?fields=id,type,role`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'anyone', role: 'reader' }),
+      }
+    );
+    try {
+      await parseDriveResponse(permissionResponse, 'make the service image viewable to customers');
+    } catch (err) {
+      await authorizedFetch(
+        client,
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(uploaded.id)}`,
+        { method: 'DELETE' }
+      ).catch(() => {});
+      throw err;
+    }
+
+    return {
+      fileId: uploaded.id,
+      name: uploaded.name || filename,
+      mimeType: uploaded.mimeType || mimeType,
+      url: `https://drive.google.com/uc?export=view&id=${encodeURIComponent(uploaded.id)}`,
+    };
+  }
+
+  async function downloadServiceImageFromDrive(fileId) {
+    if (typeof fileId !== 'string' || !/^[\w-]+$/.test(fileId)) {
+      throw new TypeError('A valid Google Drive image ID is required.');
+    }
+    const connected = await getConnectionClient();
+    if (!connected) throw configurationError('Google Drive is not connected.');
+
+    const response = await authorizedFetch(
+      connected.client,
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`
+    );
+    if (!response.ok) {
+      const body = await response.text();
+      let detail = `HTTP ${response.status}`;
+      try {
+        detail = JSON.parse(body).error?.message || detail;
+      } catch {
+        // Keep the HTTP status if Drive did not return JSON.
+      }
+      throw new Error(`Google Drive could not load the service image: ${detail}`);
+    }
+
+    let mimeType = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+    if (!SUPPORTED_IMAGE_MIME_TYPES.has(mimeType)) {
+      if (mimeType === 'application/octet-stream' || !mimeType) {
+        mimeType = 'image/jpeg';
+      } else {
+        throw new Error('Google Drive returned an unsupported image type.');
+      }
+    }
+    return { buffer: Buffer.from(await response.arrayBuffer()), mimeType };
   }
 
   app.get('/api/drive/status', requireLogin, requirePermission('reports', 'export'), async (req, res) => {
@@ -501,6 +599,8 @@ module.exports = function registerGoogleDrive(app, {
 
   return {
     uploadReportToDrive,
+    uploadServiceImageToDrive,
+    downloadServiceImageFromDrive,
     getCredentialStatus,
     getCredentialValues,
     saveCustomCredentials,

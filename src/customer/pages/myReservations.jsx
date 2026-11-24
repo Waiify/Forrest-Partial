@@ -12,6 +12,7 @@ import Card from "./card.jsx";
 import StatusBadge from "./statusBadge.jsx";
 import ReservationQrCode from "./ReservationQrCode.jsx";
 import { CAPSULES } from "../data/customerDashboardData.js";
+import { getServicePhotos } from "../data/servicePhotos.js";
 
 export default function MyReservations({
   reservations,
@@ -50,8 +51,11 @@ export default function MyReservations({
           {reservations.map((reservation) => {
 
             const capsule = CAPSULES.find(
-              (c) => c.id === reservation.capsule
+              (c) => c.id === reservation.capsule ||
+                c.capsuleId === reservation.capsuleId ||
+                c.capsuleId === reservation.capsule
             );
+            const reservationImage = getServicePhotos(reservation)[0] || capsule?.image;
 
             return (
               <div
@@ -69,10 +73,10 @@ export default function MyReservations({
                     {/* Capsule Image */}
                     <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-[#CFE3D9]">
 
-                      {capsule?.image ? (
+                      {reservationImage ? (
                         <img
-                          src={capsule.image}
-                          alt={`Capsule ${reservation.capsule}`}
+                          src={reservationImage}
+                          alt={reservation.capsuleName || `Capsule ${reservation.capsule}`}
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -89,7 +93,7 @@ export default function MyReservations({
                       <div className="flex flex-wrap items-center gap-2">
 
                         <h3 className="font-bold text-[#0B3B2A]">
-                          Capsule {reservation.capsule}
+                          {reservation.capsuleName || `Capsule ${reservation.capsule}`}
                         </h3>
 
                         <StatusBadge

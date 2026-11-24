@@ -79,7 +79,7 @@ const PAGE_PERMISSIONS = {
   "/customers": { resource: "customers", action: "view" },
 
   // Customer panel sections (single-page dashboard).
-  "Book a Capsule": { resource: "reservations", action: "create" },
+  "Book Services": { resource: "reservations", action: "create" },
   "My Reservation": { resource: "reservations", action: "view" },
   History: { resource: "reservations", action: "view" },
   "Reservation History": { resource: "reservations", action: "view" },

@@ -10,7 +10,6 @@ import capsule2 from "../../assets/capsules/capsule2.png";
 import capsule3 from "../../assets/capsules/capsule3.png";
 import capsule4 from "../../assets/capsules/capsule4.png";
 import capsule5 from "../../assets/capsules/capsule5.png";
-import capsule6 from "../../assets/capsules/capsule6.png";
 import capsule7 from "../../assets/capsules/capsule7.png";
 
 
@@ -30,7 +29,7 @@ export const CAPSULES = [
     databaseName: "R-2",
     status: "Reserved",
     pricePerHour: 100,
-    image: capsule3,
+    image: capsule7,
   },
 
   {
@@ -50,7 +49,7 @@ export const CAPSULES = [
     databaseName: "R-23",
     status: "Available",
     pricePerHour: 100,
-    image: capsule4,
+    image: capsule3,
   },
 
   {
@@ -60,7 +59,7 @@ export const CAPSULES = [
     databaseName: "R-24",
     status: "Reserved",
     pricePerHour: 36,
-    image: capsule5,
+    image: capsule4,
   },
 
   {
@@ -70,7 +69,7 @@ export const CAPSULES = [
     databaseName: "R23",
     status: "Reserved",
     pricePerHour: 100,
-    image: capsule6,
+    image: capsule5,
   },
 
   {
@@ -80,7 +79,7 @@ export const CAPSULES = [
     databaseName: "R-06",
     status: "Under Maintenance",
     pricePerHour: 36,
-    image: capsule7,
+    image: capsule4,
   },
 ];
 
@@ -190,7 +189,7 @@ export const STATS = [
     note: "Ready for booking",
     icon: DoorOpen,
     tint: "bg-[#CFE9DC]",
-    go: "Book a Capsule",
+    go: "Book Services",
   },
 ];
 

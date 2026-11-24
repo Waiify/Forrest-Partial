@@ -15,13 +15,17 @@ import ReservationDetails from "./reservationDetails.jsx";
 import Profile from "./profile.jsx";
 import Notification from "./notification.jsx";
 
-import BookCapsule from "./bookCapsule.jsx";
+import BookServices from "./BookServices.jsx";
 import CapsuleAvailability from "./capsuleAvailability.jsx";
 
 import ActivityLog from "../../shared/components/ActivityLog.jsx";
 
 import { CAPSULES, RESERVATIONS, getUser } from "../data/customerDashboardData.js";
+import { getServicePhotos } from "../data/servicePhotos.js";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
+
+const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 
 function dateInputValue(value) {
   const date = new Date(value);
@@ -283,7 +287,8 @@ export default function CustomerDashboard() {
               capsule: frontendCapsule?.id || reservation.capsuleId,
               capsuleId: reservation.capsuleId,
               capsuleName:
-                frontendCapsule?.name || reservation.capsuleName || "",
+                frontendCapsule?.name || reservation.capsuleName || `Service ${reservation.capsuleId}`,
+              room: reservation.room || "",
               checkIn,
               checkOut,
               status: reservation.status,
@@ -484,7 +489,11 @@ export default function CustomerDashboard() {
       return null;
     }
 
-    const capsule = CAPSULES.find((c) => c.id === reservation.capsule);
+    const capsule = CAPSULES.find((c) =>
+      c.id === reservation.capsule ||
+      c.capsuleId === reservation.capsuleId ||
+      c.capsuleId === reservation.capsule
+    );
 
     const date = new Date(`${reservation.date}T00:00:00`);
 
@@ -495,7 +504,7 @@ export default function CustomerDashboard() {
     return {
       ...reservation,
       day,
-      image: capsule?.image || null,
+      image: getServicePhotos(reservation)[0] || capsule?.image || null,
     };
   })();
 
@@ -846,15 +855,15 @@ export default function CustomerDashboard() {
 
                 <button
                   type="button"
-                  onClick={() => changeSection("Book a Capsule")}
-                  disabled={!canAccessPage(user, "Book a Capsule")}
-                  title={canAccessPage(user, "Book a Capsule") ? undefined : "You don't have permission to open this page."}
+                  onClick={() => changeSection("Book Services")}
+                  disabled={!canAccessPage(user, "Book Services")}
+                  title={canAccessPage(user, "Book Services") ? undefined : "You don't have permission to open this page."}
                   className={`inline-flex items-center gap-2 rounded-full bg-[#0B4A2E] px-5 py-2.5 text-sm font-medium text-white transition ${
-                    canAccessPage(user, "Book a Capsule") ? "hover:bg-[#09391F]" : "cursor-not-allowed opacity-50"
+                    canAccessPage(user, "Book Services") ? "hover:bg-[#09391F]" : "cursor-not-allowed opacity-50"
                   }`}
                 >
                   <Plus className="h-4 w-4" />
-                  Book a Capsule
+                  Book Services
                 </button>
               </div>
 
@@ -909,7 +918,7 @@ export default function CustomerDashboard() {
                         </p>
 
                         <p className="mt-1 text-sm text-[#6F8E7F]">
-                          Book a capsule to get started.
+                          Book a service to get started.
                         </p>
                       </div>
                     </div>
@@ -923,9 +932,9 @@ export default function CustomerDashboard() {
                     capsules={capsules}
                     onReserve={(capsuleId) => {
                       console.log("Reserve capsule:", capsuleId);
-                      changeSection("Book a Capsule");
+                      changeSection("Book Services");
                     }}
-                    onViewAll={() => changeSection("Book a Capsule")}
+                    onViewAll={() => changeSection("Book Services")}
                   />
                 </div>
               </div>
@@ -1068,18 +1077,17 @@ export default function CustomerDashboard() {
             <CapsuleAvailability
               onBook={(selection) => {
                 setBookingSelection(selection);
-                changeSection("Book a Capsule");
+                changeSection("Book Services");
               }}
             />
           )}
 
           {/* =====================================================
-              BOOK A CAPSULE
+              BOOK SERVICES
           ====================================================== */}
 
-          {active === "Book a Capsule" && (
-            <BookCapsule
-              capsules={CAPSULES}
+          {active === "Book Services" && (
+            <BookServices
               bookingSelection={bookingSelection}
               onBack={() => changeSection("Dashboard")}
               /* =================================================
@@ -1106,9 +1114,13 @@ export default function CustomerDashboard() {
                       FIND ACTUAL MONGODB CAPSULE
                   ================================================== */
 
-                  const selectedCapsule = CAPSULES.find(
-                    (capsule) => capsule.id === reservation.capsule
-                  );
+                  const selectedCapsule = {
+                    id: reservation.capsuleId,
+                    capsuleId: reservation.capsuleId,
+                    name: reservation.capsuleName,
+                    databaseName: reservation.room,
+                    pricePerHour: reservation.pricePerHour,
+                  };
 
                   if (!selectedCapsule || !selectedCapsule.capsuleId) {
                     alert(
@@ -1134,7 +1146,7 @@ export default function CustomerDashboard() {
                   );
 
                   const end = new Date(
-                    `${reservation.date}T${reservation.checkOut}:00`
+                    `${reservation.endDate || reservation.date}T${reservation.checkOut}:00`
                   );
 
                   const durationHours =
@@ -1152,11 +1164,12 @@ export default function CustomerDashboard() {
                   ================================================== */
 
                   const response = await fetch(
-                    "http://localhost:5000/api/reservations",
+                    `${API}/reservations`,
                     {
                       method: "POST",
                       headers: {
                         "Content-Type": "application/json",
+                        Authorization: `Bearer ${sessionStorage.getItem("token") || ""}`,
                       },
                       body: JSON.stringify({
                         customerId: customerId,
@@ -1247,7 +1260,7 @@ export default function CustomerDashboard() {
                   const notification = {
                     id: Date.now(),
                     title: "Reservation Request Submitted",
-                    message: `Your reservation request for Capsule ${newReservation.capsule} has been submitted. Please wait for the admin to review and confirm your reservation.`,
+                    message: `Your reservation request for ${newReservation.capsuleName || `service ${newReservation.capsule}`} has been submitted. Please wait for the admin to review and confirm your reservation.`,
                     status: "Pending",
                     type: "pending",
                     timestamp: new Date().toLocaleString(),

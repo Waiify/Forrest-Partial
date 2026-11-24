@@ -229,6 +229,8 @@ const {
 
 const {
   uploadReportToDrive,
+  uploadServiceImageToDrive,
+  downloadServiceImageFromDrive,
   getCredentialStatus: googleDriveCredentialStatus,
   getCredentialValues: getGoogleDriveCredentialValues,
   saveCustomCredentials: saveGoogleDriveCustomCredentials,
@@ -241,6 +243,9 @@ const {
   getSettings,
   setEnvVar,
 });
+if (typeof uploadServiceImageToDrive !== 'function') {
+  throw new Error('Google Drive service image uploader failed to initialize.');
+}
 
 const toStaff = (u) => ({
   _id: u._id,
@@ -293,6 +298,10 @@ const Capsule = mongoose.model('Capsule', new mongoose.Schema({
   room:         { type: String, default: 'Capsule Pods' },
   type:         { type: String, enum: ['Standard', 'Premium'], default: 'Standard' },
   pricePerHour: { type: Number, required: true, min: 0 },
+  images: {
+    type: [{ fileId: { type: String, required: true }, name: String, mimeType: String, url: { type: String, required: true } }],
+    default: [],
+  },
   status: {
     type: String,
     enum: ['Available', 'Reserved', 'Occupied', 'Coming Soon', 'Under Maintenance'],
@@ -367,10 +376,12 @@ async function findBookableSpace(capsuleId) {
       .findOne({
         capsuleId,
         isArchived: { $ne: true },
-        status: { $in: ['Available', 'Reserved'] },
+        // Match the case-insensitive status check used by the customer booking
+        // page. Older inventory records may contain lower-case status values.
+        status: { $regex: /^(available|reserved)$/i },
       })
-      .select('capsuleId pricePerHour');
-    if (doc) return doc;
+      .select('capsuleId capsuleName pricePerHour');
+    if (doc) return { ...doc.toObject(), room: r.name };
   }
   return null;
 }
@@ -395,6 +406,8 @@ const Reservation = mongoose.model('Reservation', new mongoose.Schema({
   guestName:     { type: String, required: true, trim: true },
   guestEmail:    { type: String, required: true, trim: true, lowercase: true },
   capsuleId:     { type: String, required: true, trim: true },
+  capsuleName:   { type: String, trim: true },
+  room:          { type: String, trim: true },
   startAt:       { type: Date, required: true },
   endAt:         { type: Date, required: true },
   durationHours: { type: Number, required: true, min: 0.5, max: 24 },
@@ -598,6 +611,8 @@ const routeContext = {
   getRecaptchaSecret,
   getRooms,
   getSettings,
+  uploadServiceImageToDrive,
+  downloadServiceImageFromDrive,
   hasCustomCaptcha,
   hasCustomEmail,
   hasCustomGoogleAuthKey,
@@ -632,6 +647,9 @@ routeContext.validateIntegrationKeys = createIntegrationKeyValidationMiddleware(
   fetch,
   removeEnvVar,
 });
+if (typeof routeContext.uploadServiceImageToDrive !== 'function') {
+  throw new Error('Google Drive service image uploader is missing from the API controller context.');
+}
 registerRoutes(app, routeContext);
 
 process.on('unhandledRejection', (reason) => {

@@ -236,8 +236,17 @@ module.exports = function createReservationsController(context) {
       }
     },
     createReservation: async (req, res) => {
+      let requestedCapsuleId = req.body?.capsuleId;
       try {
-        const { customerId, capsuleId, startAt, durationHours, status } = req.body;
+        const { capsuleId, startAt, durationHours, status } = req.body;
+        const requestedCustomerId = req.body.customerId;
+        // The signed-in customer is the source of truth for customer bookings;
+        // this avoids rejecting a valid booking because the browser sent a
+        // stale or differently-shaped user ID.
+        const customerId = req.authUser.role === 'customer'
+          ? String(req.authUser._id)
+          : requestedCustomerId;
+        requestedCapsuleId = capsuleId;
         const hours = Number(durationHours);
         const start = new Date(startAt);
         const end = new Date(start.getTime() + hours * 60 * 60 * 1000);
@@ -275,16 +284,23 @@ module.exports = function createReservationsController(context) {
         });
         if (conflict) return res.status(409).json({ message: 'This capsule already has a reservation during that time.' });
     
+        const pricePerHour = Number(capsule.pricePerHour);
+        if (!Number.isFinite(pricePerHour) || pricePerHour < 0) {
+          return res.status(409).json({ message: 'This service is missing a valid hourly price and cannot be booked yet.' });
+        }
+
         const reservation = await Reservation.create({
           customerId: customer._id,
           guestName: `${customer.firstName} ${customer.lastName}`.trim(),
           guestEmail: customer.email,
           capsuleId: capsule.capsuleId,
+          capsuleName: capsule.capsuleName || capsule.capsuleId,
+          room: capsule.room || 'Capsule Pods',
           startAt: start,
           endAt: end,
           durationHours: hours,
-          pricePerHour: capsule.pricePerHour,
-          totalPrice: Number((capsule.pricePerHour * hours).toFixed(2)),
+          pricePerHour,
+          totalPrice: Number((pricePerHour * hours).toFixed(2)),
           status: status || 'Pending',
         });
         if (reservation.status === 'Confirmed' && (await getSettings()).qrCodeEnabled !== false) {
@@ -295,19 +311,25 @@ module.exports = function createReservationsController(context) {
         }
     
         // AUDIT
-        await audit(req, {
-          userId: customer._id,
-          action: 'reservation.create',
-          description: `Booked capsule ${reservation.capsuleId} for ${hours}h`,
-          entityType: 'reservation',
-          entityId: reservation._id,
-          metadata: { startAt: start, durationHours: hours, totalPrice: reservation.totalPrice },
-        });
+        try {
+          await audit(req, {
+            userId: customer._id,
+            action: 'reservation.create',
+            description: `Booked capsule ${reservation.capsuleId} for ${hours}h`,
+            entityType: 'reservation',
+            entityId: reservation._id,
+            metadata: { startAt: start, durationHours: hours, totalPrice: reservation.totalPrice },
+          });
+        } catch (auditError) {
+          // Reservation.create has already committed. A separate audit failure
+          // must not make the client think the booking failed and retry it.
+          console.error('Reservation saved, but its audit entry failed:', auditError);
+        }
     
         res.status(201).json(reservation);
       } catch (err) {
         if (err.name === 'ValidationError') return res.status(400).json({ message: err.message });
-        console.error(err);
+        console.error(`Could not create reservation for service ${requestedCapsuleId || '(missing ID)'}`, err);
         res.status(500).json({ message: 'Could not create reservation' });
       }
     },

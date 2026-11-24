@@ -15,6 +15,8 @@ module.exports = function createCapsulesController(context) {
     getRooms,
     hasPermission,
     spaceModel,
+    downloadServiceImageFromDrive,
+    uploadServiceImageToDrive,
     User,
     validRoomName,
   } = context;
@@ -304,6 +306,28 @@ module.exports = function createCapsulesController(context) {
         res.status(500).json({ message: 'Could not load capsules' });
       }
     },
+    getCapsuleImage: async (req, res) => {
+      try {
+        const found = await findSpace(req.params.id);
+        if (!found) return res.status(404).json({ message: 'Service not found.' });
+        const image = (found.capsule.images || []).find(
+          (item) => String(item.fileId) === String(req.params.fileId)
+        );
+        if (!image) return res.status(404).json({ message: 'Service image not found.' });
+        if (typeof downloadServiceImageFromDrive !== 'function') {
+          return res.status(503).json({ message: 'Google Drive image delivery is not configured.' });
+        }
+
+        const result = await downloadServiceImageFromDrive(image.fileId);
+        res.setHeader('Content-Type', result.mimeType);
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.status(200).send(result.buffer);
+      } catch (err) {
+        console.error(`Could not serve image for service ${req.params.id}:`, err);
+        return res.status(err.status || 502).json({ message: err.message || 'Could not load service image.' });
+      }
+    },
     // POST /api/capsules  (the room decides which collection it is saved in)
     createCapsule: async (req, res) => {
       try {
@@ -338,6 +362,55 @@ module.exports = function createCapsulesController(context) {
         if (err.name === 'ValidationError') return res.status(400).json({ message: err.message });
         console.error(err);
         res.status(500).json({ message: 'Could not create capsule' });
+      }
+    },
+    uploadCapsuleImage: async (req, res) => {
+      try {
+        const found = await findSpace(req.params.id);
+        if (!found) return res.status(404).json({ message: 'Service not found.' });
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          return res.status(400).json({ message: 'Choose an image file to upload.' });
+        }
+        if ((found.capsule.images || []).length >= 10) {
+          return res.status(409).json({ message: 'A service can have up to 10 images.' });
+        }
+
+        const filename = String(req.query.filename || '').trim() || `${req.params.id}-${Date.now()}.${mimeType.split('/')[1] || 'jpg'}`;
+        const mimeType = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (typeof uploadServiceImageToDrive !== 'function') {
+          throw new Error('Google Drive image uploads are not configured on the server.');
+        }
+        const image = await uploadServiceImageToDrive({
+          buffer: req.body,
+          filename,
+          mimeType,
+        });
+
+        const updated = await spaceModel(found.room.collectionName).findOneAndUpdate(
+          { capsuleId: req.params.id },
+          { $push: { images: image } },
+          { returnDocument: 'after', runValidators: true }
+        );
+        if (!updated) return res.status(404).json({ message: 'Service not found after the image uploaded.' });
+
+        try {
+          await audit(req, {
+            action: 'capsule.image_upload',
+            description: `Uploaded an image for service ${req.params.id}`,
+            entityType: 'capsule',
+            entityId: updated._id,
+            metadata: { fileId: image.fileId, filename: image.name },
+          });
+        } catch (auditError) {
+          console.error('Service image saved, but its audit entry failed:', auditError);
+        }
+
+        return res.status(201).json({ image, images: updated.images });
+      } catch (err) {
+        console.error(`Could not upload an image for service ${req.params.id}:`, err);
+        return res.status(err.status || (err.name === 'ValidationError' ? 400 : 500)).json({
+          message: err.message || 'Could not upload the service image.',
+        });
       }
     },
     // PUT /api/capsules/:id  (found in whichever room holds it; a space can't change rooms)

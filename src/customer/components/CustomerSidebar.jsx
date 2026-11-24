@@ -31,8 +31,8 @@ const NAV_ITEMS = [
     group: "Reservation",
     items: [
       {
-        id: "Book a Capsule",
-        label: "Book a Capsule",
+        id: "Book Services",
+        label: "Book Services",
         icon: Plus,
       },
       {

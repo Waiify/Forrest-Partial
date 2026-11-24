@@ -322,6 +322,7 @@ module.exports = function registerTransactions(app, {
         }
 
         let status = 'failed';
+        let message;
         try {
           if ((await getSettings()).pdfExportEnabled === false) {
             status = 'disabled';
@@ -335,8 +336,9 @@ module.exports = function registerTransactions(app, {
           }
         } catch (err) {
           console.error('Google Drive report upload failed:', err);
+          message = err.message || 'Google Drive could not save the report.';
         }
-        res.json({ status });
+        res.json({ status, ...(message ? { message } : {}) });
       } catch (err) {
         sendError(res, err, 'Could not save the report to Google Drive');
       }

@@ -303,6 +303,31 @@ export default function AdminReports() {
     }
   }
 
+  async function saveExportToDrive(exportId, localCopyMessage = "PDF saved to your computer") {
+    try {
+      const driveResponse = await request(`${API}/reports/export-to-drive`, {
+        method: "POST",
+        headers: { ...adminHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ exportId }),
+      });
+      const result = await readResponse(driveResponse);
+
+      if (result.status === "uploaded") {
+        setNotice(`${localCopyMessage} and Google Drive.`);
+      } else if (result.status === "failed") {
+        setNotice(`${localCopyMessage}, but Google Drive could not save a copy${result.message ? `: ${result.message}` : "."}`);
+      } else if (result.status === "not-connected") {
+        setNotice(`${localCopyMessage}. Google Drive is not connected; ask an admin to connect it.`);
+      } else if (result.status === "disabled") {
+        setNotice(`${localCopyMessage}. Google Drive is turned off in Settings.`);
+      } else {
+        setNotice(`${localCopyMessage}.`);
+      }
+    } catch (driveError) {
+      setNotice(`${localCopyMessage}, but the Google Drive copy failed: ${driveError.message}`);
+    }
+  }
+
   async function exportPdf() {
     setExporting(true);
     setError("");
@@ -327,6 +352,7 @@ export default function AdminReports() {
       const response = await request(`${API}/reports/export?${filterQuery}`, { headers: adminHeaders() });
       if (!response.ok) await readResponse(response); // throws with the server's message
       const blob = await response.blob();
+      const exportId = response.headers.get("X-Report-Export-Id");
 
       if (fileHandle) {
         const writable = await fileHandle.createWritable();
@@ -345,42 +371,21 @@ export default function AdminReports() {
         document.body.appendChild(link);
         link.click();
         link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setNotice("The browser started the PDF download. It cannot confirm when the file finishes saving, so no copy was sent to Google Drive.");
+        // Give the browser's download manager time to consume the object URL.
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        if (exportId) {
+          await saveExportToDrive(exportId, "PDF download started");
+        } else {
+          setNotice("The PDF download started, but the server did not provide a Drive export confirmation.");
+        }
         return;
       }
 
-      const exportId = response.headers.get("X-Report-Export-Id");
       if (!exportId) {
         setNotice("PDF saved to your computer. Google Drive could not confirm the export, so no copy was sent.");
         return;
       }
-
-      let driveUploadStatus = "failed";
-      try {
-        const driveResponse = await request(`${API}/reports/export-to-drive`, {
-          method: "POST",
-          headers: { ...adminHeaders(), "Content-Type": "application/json" },
-          body: JSON.stringify({ exportId }),
-        });
-        const result = await readResponse(driveResponse);
-        driveUploadStatus = result.status;
-      } catch (driveError) {
-        setNotice(`PDF saved to your computer, but the Google Drive copy failed: ${driveError.message}`);
-        return;
-      }
-
-      if (driveUploadStatus === "uploaded") {
-        setNotice("PDF saved to your computer and Google Drive.");
-      } else if (driveUploadStatus === "failed") {
-        setNotice("PDF saved to your computer, but Google Drive could not save a copy.");
-      } else if (driveUploadStatus === "not-connected") {
-        setNotice("PDF saved to your computer. Google Drive is not connected; ask an admin to connect it.");
-      } else if (driveUploadStatus === "disabled") {
-        setNotice("PDF saved to your computer. Google Drive is turned off in Settings.");
-      } else {
-        setNotice("PDF saved to your computer.");
-      }
+      await saveExportToDrive(exportId);
     } catch (err) {
       setError(err.message || "Could not export the PDF.");
     } finally {
@@ -605,10 +610,10 @@ export default function AdminReports() {
 
               {(notice || driveJustConnected) && !error && (
                 <div
-                  className="flex items-center justify-between gap-3 border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-sm text-emerald-700 sm:px-6"
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-sm text-emerald-700 sm:px-6"
                   role="status"
                 >
-                  <span>{notice || "Google Drive is connected."}</span>
+                  <span className="min-w-0 flex-1">{notice || "Google Drive is connected."}</span>
                   <button
                     type="button"
                     onClick={() => {

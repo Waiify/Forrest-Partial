@@ -9,6 +9,7 @@ import {
 
 import StatusBadge from "./statusBadge.jsx";
 import { CAPSULES } from "../data/customerDashboardData.js";
+import { getServicePhotos } from "../data/servicePhotos.js";
 
 export default function ReservationDetails({
   reservation,
@@ -23,8 +24,11 @@ export default function ReservationDetails({
 
   // Find the capsule image
   const capsule = CAPSULES.find(
-    (c) => c.id === reservation.capsule
+    (c) => c.id === reservation.capsule ||
+      c.capsuleId === reservation.capsuleId ||
+      c.capsuleId === reservation.capsule
   );
+  const reservationImage = getServicePhotos(reservation)[0] || capsule?.image;
 
   return (
     <div className="space-y-4">
@@ -56,10 +60,10 @@ export default function ReservationDetails({
             {/* Capsule Image */}
             <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#CFE3D9]">
 
-              {capsule?.image ? (
+              {reservationImage ? (
                 <img
-                  src={capsule.image}
-                  alt={`Capsule ${reservation.capsule}`}
+                  src={reservationImage}
+                  alt={reservation.capsuleName || `Capsule ${reservation.capsule}`}
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -78,7 +82,7 @@ export default function ReservationDetails({
               </p>
 
               <h2 className="text-xl font-bold text-[#0B3B2A]">
-                Capsule {reservation.capsule}
+                {reservation.capsuleName || `Capsule ${reservation.capsule}`}
               </h2>
 
             </div>

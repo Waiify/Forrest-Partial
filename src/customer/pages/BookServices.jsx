@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   Clock3,
@@ -7,7 +7,95 @@ import {
   CheckCircle2,
   ArrowRight,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
+import { CAPSULES as STATIC_CAPSULES } from "../data/customerDashboardData.js";
+import { getServicePhotos } from "../data/servicePhotos.js";
+
+const API_ROOT = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+const API = API_ROOT.endsWith("/api") ? API_ROOT : `${API_ROOT}/api`;
+
+const CAPSULE_DISPLAY_NAMES = new Map([
+  ["A1", "R-06"],
+  ["A2", "R-67"],
+  ["A3", "R-2"],
+  ["A4", "R-23"],
+  ["A5", "R-24"],
+  ["A6", "R-23"],
+]);
+function getSelectionId(selection) {
+  const capsule = selection?.capsule;
+  if (!capsule) return "";
+  return capsule.capsuleId ||
+    STATIC_CAPSULES.find((item) => item.id === capsule.id)?.capsuleId ||
+    capsule.id ||
+    "";
+}
+
+function ServicePhotoGallery({ images, alt, status, statusStyle, statusIcon: StatusIcon }) {
+  const [index, setIndex] = useState(0);
+  const touchStartX = useRef(null);
+  const imageKey = images.join("|");
+
+  useEffect(() => setIndex(0), [imageKey]);
+
+  const move = (direction) => {
+    if (images.length < 2) return;
+    setIndex((current) => (current + direction + images.length) % images.length);
+  };
+
+  return (
+    <div
+      className="relative h-48 touch-pan-y overflow-hidden bg-[#DDEDE5]"
+      onTouchStart={(event) => { touchStartX.current = event.touches[0]?.clientX ?? null; }}
+      onTouchEnd={(event) => {
+        const startX = touchStartX.current;
+        const endX = event.changedTouches[0]?.clientX;
+        touchStartX.current = null;
+        if (startX == null || endX == null || Math.abs(endX - startX) < 40) return;
+        move(endX < startX ? 1 : -1);
+      }}
+    >
+      {images.length ? (
+        <img src={images[index]} alt={alt} className="h-full w-full select-none object-cover" draggable="false" />
+      ) : (
+        <div className="flex h-full items-center justify-center bg-gradient-to-br from-[#DCEDE4] to-[#BFDCCB]">
+          <BedSingle className="h-12 w-12 text-[#4D8067]" />
+        </div>
+      )}
+
+      <div className={`absolute left-3 top-3 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold shadow-sm ${statusStyle}`}>
+        <StatusIcon className="h-3 w-3" />
+        {status}
+      </div>
+
+      {images.length > 1 && (
+        <>
+          <button
+            type="button"
+            aria-label="Show previous room photo"
+            onClick={() => move(-1)}
+            className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white transition hover:bg-black/65"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Show next room photo"
+            onClick={() => move(1)}
+            className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white transition hover:bg-black/65"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2 py-1 text-[10px] font-medium text-white">
+            {index + 1} / {images.length}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
 
 /* =====================================================
    DATE HELPERS
@@ -152,12 +240,79 @@ const getDurationFromTimeRange = (start, end) => {
    MAIN COMPONENT
 ===================================================== */
 
-export default function BookCapsule({
-  capsules = [],
+export default function BookServices({
   bookingSelection = null,
   onBack,
   onSubmit,
 }) {
+  const [capsules, setCapsules] = useState([]);
+  const [roomFilter, setRoomFilter] = useState("all");
+  const [availabilityFilter, setAvailabilityFilter] = useState("all");
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryError, setInventoryError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let controller;
+    const token = sessionStorage.getItem("token");
+
+    const loadServices = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const response = await fetch(`${API}/capsules?archived=false&scope=all`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data = await response.json().catch(() => []);
+        if (!response.ok) throw new Error(data.message || "Could not load bookable services.");
+        if (!Array.isArray(data)) throw new Error("The services response was invalid.");
+        const seenIds = new Set();
+        const uniqueSpaces = data.filter((space) => {
+          const id = String(space.capsuleId || "").trim().toLowerCase();
+          if (!id) return true;
+          if (seenIds.has(id)) return false;
+          seenIds.add(id);
+          return true;
+        });
+        const mappedSpaces = uniqueSpaces.map((space) => {
+          const staticCapsule = STATIC_CAPSULES.find((item) =>
+            String(item.capsuleId).toLowerCase() === String(space.capsuleId).toLowerCase()
+          );
+          return {
+            ...space,
+            id: space.capsuleId,
+            frontendId: staticCapsule?.id,
+            name: CAPSULE_DISPLAY_NAMES.get(staticCapsule?.id) ||
+              space.capsuleName ||
+              `Service ${space.capsuleId}`,
+          };
+        });
+        if (!active) return;
+        setCapsules(mappedSpaces);
+        setInventoryError("");
+      } catch (loadError) {
+        if (active && loadError.name !== "AbortError") {
+          setInventoryError(loadError.message || "Could not load bookable services.");
+        }
+      } finally {
+        if (active) setInventoryLoading(false);
+      }
+    };
+
+    void loadServices();
+    const intervalId = window.setInterval(loadServices, 15000);
+    window.addEventListener("focus", loadServices);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", loadServices);
+      controller?.abort();
+    };
+  }, []);
+
   const [selectedDate, setSelectedDate] = useState(
     () => getLocalDateString(bookingSelection?.date)
   );
@@ -190,7 +345,7 @@ export default function BookCapsule({
   });
 
   const [selectedCapsule, setSelectedCapsule] = useState(
-    bookingSelection?.capsule?.id || ""
+    getSelectionId(bookingSelection)
   );
 
   const [step, setStep] = useState(1);
@@ -240,7 +395,7 @@ export default function BookCapsule({
     }
 
     if (bookingSelection.capsule?.id) {
-      setSelectedCapsule(bookingSelection.capsule.id);
+      setSelectedCapsule(getSelectionId(bookingSelection));
     }
 
     setStep(1);
@@ -251,20 +406,24 @@ export default function BookCapsule({
      AVAILABLE CAPSULES
   ====================================================== */
 
-  const availableCapsules = useMemo(() => {
-    return capsules.filter(
-      (capsule) =>
-        capsule.status?.toLowerCase() === "available"
-    );
-  }, [capsules]);
+  const roomTypes = useMemo(
+    () => [...new Set(capsules.map((capsule) => capsule.room || "Capsule Pods"))]
+      .sort((a, b) => a.localeCompare(b)),
+    [capsules]
+  );
 
-  /* =====================================================
-     ALL CAPSULES
-  ====================================================== */
+  const displayedCapsules = useMemo(() => capsules.filter((capsule) => {
+    const roomMatches = roomFilter === "all" || (capsule.room || "Capsule Pods") === roomFilter;
+    const isAvailable = capsule.status?.toLowerCase() === "available";
+    const availabilityMatches = availabilityFilter === "all" ||
+      (availabilityFilter === "available" ? isAvailable : !isAvailable);
+    return roomMatches && availabilityMatches;
+  }), [capsules, roomFilter, availabilityFilter]);
 
-  const displayedCapsules = useMemo(() => {
-    return capsules;
-  }, [capsules]);
+  const availableCapsules = useMemo(
+    () => capsules.filter((capsule) => capsule.status?.toLowerCase() === "available"),
+    [capsules]
+  );
 
   /* =====================================================
      CALCULATED CHECK-OUT
@@ -387,7 +546,7 @@ export default function BookCapsule({
     }
 
     if (!selectedCapsule) {
-      setError("Please select an available capsule.");
+      setError("Please select an available service.");
       return false;
     }
 
@@ -397,7 +556,7 @@ export default function BookCapsule({
 
     if (selected?.status?.toLowerCase() !== "available") {
       setError(
-        "Please select a capsule that is currently available."
+        "Please select a service that is currently available."
       );
       return false;
     }
@@ -456,9 +615,11 @@ export default function BookCapsule({
       checkOut: endTime,
       endDate,
       durationHours: Number(durationHours),
-      capsule: selectedCapsule,
-      capsuleName:
-        selected?.name || `Capsule ${selectedCapsule}`,
+      capsule: selected?.frontendId || selected?.capsuleId || selectedCapsule,
+      capsuleId: selected?.capsuleId || selectedCapsule,
+      capsuleName: selected?.name || selected?.capsuleName || `Service ${selectedCapsule}`,
+      room: selected?.room || "Capsule Pods",
+      pricePerHour: selected?.pricePerHour,
       status: "Pending",
     };
 
@@ -476,7 +637,7 @@ export default function BookCapsule({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl font-bold text-[#0B4A2E]">
-            Book Now
+            Book Services
           </h2>
         </div>
 
@@ -508,8 +669,8 @@ export default function BookCapsule({
             <p className="text-sm font-semibold text-[#0B3B2A]">
               Select Reservation
             </p>
-            <p className="text-xs text-[#7A9185]">
-              Choose your date, time, and capsule.
+        <p className="text-xs text-[#7A9185]">
+              Choose a room or capsule, date, and time.
             </p>
           </div>
 
@@ -556,7 +717,7 @@ export default function BookCapsule({
                     Select Date
                   </h3>
                   <p className="text-xs text-[#7A9185]">
-                    When would you like to use the capsule?
+                    When would you like to use the room or capsule?
                   </p>
                 </div>
               </div>
@@ -668,10 +829,10 @@ export default function BookCapsule({
 
                 <div>
                   <h3 className="font-semibold text-[#0B3B2A]">
-                    Available Capsules
+                    Bookable Services
                   </h3>
                   <p className="text-xs text-[#7A9185]">
-                    Select an available capsule for your reservation.
+                    Select a room or capsule for your reservation.
                   </p>
                 </div>
               </div>
@@ -681,7 +842,37 @@ export default function BookCapsule({
               </span>
             </div>
 
-            {displayedCapsules.length > 0 ? (
+            <div className="mb-4 grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-[#4E6B5D]">
+                Room type
+                <select
+                  value={roomFilter}
+                  onChange={(event) => setRoomFilter(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[#D7E7DE] bg-white px-3 py-2.5 text-sm text-[#16352A] outline-none focus:border-[#0B4A2E]"
+                >
+                  <option value="all">All room types</option>
+                  {roomTypes.map((room) => <option key={room} value={room}>{room}</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-[#4E6B5D]">
+                Availability
+                <select
+                  value={availabilityFilter}
+                  onChange={(event) => setAvailabilityFilter(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-[#D7E7DE] bg-white px-3 py-2.5 text-sm text-[#16352A] outline-none focus:border-[#0B4A2E]"
+                >
+                  <option value="all">All services</option>
+                  <option value="available">Available</option>
+                  <option value="unavailable">Unavailable</option>
+                </select>
+              </label>
+            </div>
+
+            {inventoryLoading ? (
+              <div className="rounded-xl border border-dashed border-[#D7E7DE] bg-[#F8FBF9] px-6 py-12 text-center text-sm text-[#6F8E7F]">
+                Loading services…
+              </div>
+            ) : displayedCapsules.length > 0 ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {displayedCapsules.map((capsule) => {
                   const status = getCapsuleStatus(capsule);
@@ -690,21 +881,13 @@ export default function BookCapsule({
                   const isAvailable =
                     capsule.status?.toLowerCase() === "available";
 
-                  const isSelected =
-                    selectedCapsule === capsule.id;
+                  const isSelected = selectedCapsule === capsule.capsuleId;
+                  const photos = getServicePhotos(capsule);
 
                   return (
-                    <button
+                    <div
                       key={capsule.id}
-                      type="button"
-                      disabled={!isAvailable}
-                      onClick={() => {
-                        if (!isAvailable) return;
-
-                        setSelectedCapsule(capsule.id);
-                        setError("");
-                      }}
-                      className={`group overflow-hidden rounded-xl border text-left transition ${
+                      className={`overflow-hidden rounded-xl border transition ${
                         isSelected
                           ? "border-[#0B4A2E] bg-[#F0F8F3] ring-2 ring-[#0B4A2E]/10"
                           : isAvailable
@@ -712,47 +895,32 @@ export default function BookCapsule({
                             : "cursor-not-allowed border-[#E2E8E5] bg-[#F5F7F6] opacity-80"
                       }`}
                     >
-                      {/* IMAGE */}
+                      <ServicePhotoGallery
+                        images={photos}
+                        alt={`${capsule.name || capsule.capsuleId} in ${capsule.room || "Capsule Pods"}`}
+                        status={status.label}
+                        statusStyle={status.badge}
+                        statusIcon={StatusIcon}
+                      />
 
-                      <div className="relative h-48 overflow-hidden bg-[#DDEDE5]">
-                        {capsule.image ? (
-                          <img
-                            src={capsule.image}
-                            alt={
-                              capsule.name ||
-                              `Capsule ${capsule.id}`
-                            }
-                            className={`h-full w-full object-cover transition duration-300 ${
-                              isAvailable
-                                ? "group-hover:scale-105"
-                                : "grayscale-[20%]"
-                            }`}
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#DCEDE4] to-[#BFDCCB]">
-                            <BedSingle className="h-12 w-12 text-[#4D8067]" />
-                          </div>
-                        )}
-
-                        {/* STATUS BADGE */}
-
-                        <div
-                          className={`absolute left-3 top-3 flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold shadow-sm ${status.badge}`}
-                        >
-                          <StatusIcon
-                            className={`h-3 w-3 ${status.iconClass}`}
-                          />
-                          {status.label}
-                        </div>
-                      </div>
-
-                      {/* CAPSULE INFO */}
-
-                      <div className="p-4">
+                      <button
+                        type="button"
+                        disabled={!isAvailable}
+                        onClick={() => {
+                          if (!isAvailable) return;
+                          setSelectedCapsule(capsule.capsuleId);
+                          setError("");
+                        }}
+                        className="block w-full p-4 text-left disabled:cursor-not-allowed"
+                      >
+                        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[#6F8E7F]">
+                          {capsule.room || "Capsule Pods"}
+                        </p>
                         <div className="flex items-center justify-between gap-2">
                           <h4 className="font-semibold text-[#0B3B2A]">
                             {capsule.name ||
-                              `Capsule ${capsule.id}`}
+                              capsule.capsuleName ||
+                              `Service ${capsule.capsuleId}`}
                           </h4>
 
                           {isSelected && (
@@ -770,17 +938,17 @@ export default function BookCapsule({
                                 : "Currently unavailable"}
                         </p>
 
-                        {capsule.price && (
+                        {capsule.pricePerHour != null && (
                           <p className="mt-2 text-xs font-semibold text-[#0B4A2E]">
-                            ₱{capsule.price}
+                            ₱{Number(capsule.pricePerHour).toLocaleString()}
                             <span className="font-normal text-[#7A9185]">
                               {" "}
                               / hour
                             </span>
                           </p>
                         )}
-                      </div>
-                    </button>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -791,11 +959,17 @@ export default function BookCapsule({
                 </div>
 
                 <p className="mt-3 font-semibold text-[#0B3B2A]">
-                  No capsules available
+                  {inventoryError
+                    ? "Could not load services"
+                    : capsules.length > 0
+                      ? "No services match these filters"
+                      : "No services available"}
                 </p>
 
                 <p className="mt-1 text-sm text-[#7A9185]">
-                  Please choose another date or check again later.
+                  {inventoryError || (capsules.length > 0
+                    ? "Try selecting a different room type or availability."
+                    : "Please check again later or contact staff if a room should be listed here.")}
                 </p>
               </div>
             )}
@@ -805,7 +979,7 @@ export default function BookCapsule({
 
           <section className="rounded-2xl border border-[#D7E7DE] bg-[#F8FBF9] p-4">
             <p className="mb-3 text-xs font-semibold text-[#0B3B2A]">
-              Capsule Status
+              Service Status
             </p>
 
             <div className="flex flex-wrap gap-3">
@@ -922,13 +1096,13 @@ export default function BookCapsule({
 
             <div className="rounded-xl bg-[#F5FAF7] p-4">
               <p className="text-xs text-[#7A9185]">
-                Capsule
+                Service
               </p>
 
               <p className="mt-1 font-semibold text-[#0B3B2A]">
                 {displayedCapsules.find(
                   (capsule) => capsule.id === selectedCapsule
-                )?.name || `Capsule ${selectedCapsule}`}
+                )?.name || `Service ${selectedCapsule}`}
               </p>
             </div>
 

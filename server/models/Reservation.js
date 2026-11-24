@@ -7,6 +7,8 @@ const Reservation = mongoose.model('Reservation', new mongoose.Schema({
   guestName:     { type: String, required: true, trim: true },
   guestEmail:    { type: String, required: true, trim: true, lowercase: true },
   capsuleId:     { type: String, required: true, trim: true },
+  capsuleName:   { type: String, trim: true },
+  room:          { type: String, trim: true },
   startAt:       { type: Date, required: true },
   endAt:         { type: Date, required: true },
   durationHours: { type: Number, required: true, min: 0.5, max: 24 },
