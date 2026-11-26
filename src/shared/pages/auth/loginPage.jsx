@@ -352,7 +352,7 @@ export default function Login() {
                 No account yet?{" "}
                 <button
                   type="button"
-                  onClick={() => navigate("/CustomerSignUp")}
+                  onClick={() => navigate("/signup")}
                   className="font-semibold text-[#003F22] hover:underline"
                 >
                   Sign up

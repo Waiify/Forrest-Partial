@@ -41,11 +41,16 @@ createRoot(document.getElementById('root')).render(
 
         {/* Usa ra ka login para sa customer, staff, ug admin. */}
         <Route path="/login" element={<Login />} />
+        <Route path="/CustomerLogIn" element={<Navigate to="/login" replace />} />
+        <Route path="/customerLogin" element={<Navigate to="/login" replace />} />
 
        
-        {/* Signup, reset password, ug verification. */}
-        <Route path="/staffSignup" element={<StaffSignup />} />
-        <Route path="/CustomerSignUp" element={<CustomerSignUp />} />
+        {/* Signup is for customers only. Staff accounts are created by Admin in Management. */}
+        <Route path="/signup" element={<CustomerSignUp />} />
+        <Route path="/customer-signup" element={<Navigate to="/signup" replace />} />
+        <Route path="/CustomerSignUp" element={<Navigate to="/signup" replace />} />
+        <Route path="/staffSignup" element={<Navigate to="/login" replace />} />
+        <Route path="/staff-signup" element={<Navigate to="/login" replace />} />
         <Route path="/customerResetpass" element={<ResetPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/set-new-password" element={<SetNewPassword />} />

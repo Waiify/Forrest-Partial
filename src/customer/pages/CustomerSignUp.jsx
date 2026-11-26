@@ -8,6 +8,8 @@ import backgroundImage from '../../assets/page_background.jpg'
 import googleLogo from '../../assets/G-logo.png'
 import logoImage from '../../assets/logo.jpg'
 
+const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
+const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 
 function CustomerSignUp() {
   const [formData, setFormData] = useState({
@@ -53,7 +55,7 @@ function CustomerSignUp() {
     setStatus({ loading: true, error: '', success: '' })
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/signup', {
+      const res = await fetch(`${API}/auth/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
@@ -62,7 +64,7 @@ function CustomerSignUp() {
       if (!res.ok) throw new Error(data.message || 'Sign up failed')
 
       setStatus({ loading: false, error: '', success: 'Account created successfully!' })
-      navigate('/CustomerLogIn')
+      navigate('/login')
     } catch (err) {
       setStatus({ loading: false, error: err.message, success: '' })
     }
@@ -76,7 +78,7 @@ function CustomerSignUp() {
       const result = await signInWithPopup(await getFirebaseAuth(), googleProvider)
       const idToken = await result.user.getIdToken()
 
-      const res = await fetch('http://localhost:5000/api/auth/google-sync', {
+      const res = await fetch(`${API}/auth/google-sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
@@ -85,7 +87,7 @@ function CustomerSignUp() {
       if (!res.ok) throw new Error(data.message || 'Google sign-in failed')
 
       setStatus({ loading: false, error: '', success: `Welcome, ${result.user.displayName}!` })
-      navigate('/dashboard')
+      navigate('/customer-dashboard')
     } catch (error) {
       console.error('Google sign-in error:', error)
       setStatus({ loading: false, error: error.message || 'Google sign-in failed. Please try again.', success: '' })
@@ -404,7 +406,7 @@ function CustomerSignUp() {
           {/* LOGIN REDIRECT */}
           <button
             type="button"
-            onClick={() => navigate("/CustomerLogIn")}
+            onClick={() => navigate("/login")}
             className="text-xs text-green-700 hover:text-green-800 transition"
           >
             <span className="text-gray-600">
