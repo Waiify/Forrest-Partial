@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
+import { authApiUrl } from '../../services/authApi'
 import '../../index.css'
 import backgroundImage from '../../assets/page_background.jpg'
 
@@ -83,7 +84,7 @@ function VerifyCode() {
     setStatus({ loading: true, error: '', success: '' })
 
         try {
-      const res = await fetch('http://localhost:5000/api/auth/verify-reset-code', {
+      const res = await fetch(authApiUrl('verify-reset-code'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, code: fullCode }),
@@ -91,7 +92,7 @@ function VerifyCode() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.message || 'Invalid or expired code.')
 
-      navigate('/set-new-password', { state: { email, resetToken: data.resetToken } })
+      navigate('/api/auth/reset-password', { state: { email, resetToken: data.resetToken } })
     } catch (err) {
       setStatus({ loading: false, error: err.message, success: '' })
     }
@@ -100,7 +101,7 @@ function VerifyCode() {
   const handleResend = async () => {
     if (cooldown > 0) return
         try {
-      const res = await fetch('http://localhost:5000/api/auth/forgot-password', {
+      const res = await fetch(authApiUrl('forgot-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -189,7 +190,7 @@ function VerifyCode() {
           </p>
 
           <Link
-            to="/reset-password"
+            to="/api/auth/forgot-password"
             className="flex items-center justify-center gap-1 text-xs font-medium text-green-800 hover:underline mt-1"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

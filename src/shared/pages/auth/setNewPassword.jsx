@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Lock, Eye, EyeOff } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { authApiUrl } from '../../../services/authApi.js'
 import '../../../index.css'
 import backgroundImage from '../../../assets/page_background.jpg'
 
@@ -33,7 +34,7 @@ function SetNewPassword() {
 
     setStatus({ loading: true, error: '', success: '' })
     try {
-      const res = await fetch('http://localhost:5000/api/auth/reset-password', {
+      const res = await fetch(authApiUrl('reset-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, resetToken, newPassword }),
@@ -42,7 +43,7 @@ function SetNewPassword() {
       if (!res.ok) throw new Error(data.message || 'Could not reset password')
 
       setStatus({ loading: false, error: '', success: 'Password updated! Redirecting to login...' })
-      setTimeout(() => navigate('/CustomerLogIn'), 1500)
+      setTimeout(() => navigate('/api/auth/login'), 1500)
     } catch (err) {
       setStatus({ loading: false, error: err.message, success: '' })
     }

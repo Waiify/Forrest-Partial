@@ -8,7 +8,7 @@ export default function SessionLogoutSync() {
   const navigate = useNavigate();
 
   useEffect(
-    () => onRemoteLogout(() => navigate("/login", { replace: true })),
+    () => onRemoteLogout(() => navigate("/api/auth/login", { replace: true })),
     [navigate]
   );
 

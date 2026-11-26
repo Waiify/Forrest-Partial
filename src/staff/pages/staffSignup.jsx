@@ -23,24 +23,13 @@ function StaffSignup() {
     setFormData({ ...formData, [name]: value })
   }
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = (e) => {
     e.preventDefault()
-    setStatus({ loading: true, error: '', success: '' })
-
-    try {
-      const res = await fetch('http://localhost:5000/api/auth/staff-signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.message || 'Sign up failed')
-
-      setStatus({ loading: false, error: '', success: 'Account created! Redirecting to login...' })
-      setTimeout(() => navigate('/CustomerLogIn'), 1200)
-    } catch (err) {
-      setStatus({ loading: false, error: err.message, success: '' })
-    }
+    setStatus({
+      loading: false,
+      error: 'Staff accounts are created by an administrator. Please contact your admin.',
+      success: '',
+    })
   }
 
   const inputClass =
@@ -168,7 +157,7 @@ function StaffSignup() {
 
           <button
             type="button"
-            onClick={() => navigate("/staffLogin")}
+            onClick={() => navigate("/api/auth/login")}
             className="text-xs text-green-700 hover:text-green-800 transition mt-3"
           >
             <span className="text-gray-600">Already have an account? </span>

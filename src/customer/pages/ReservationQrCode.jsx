@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, QrCode, RefreshCw } from "lucide-react";
 import QRCode from "qrcode";
 import useSettings from "../../hooks/useSettings2.js";
+import { apiUrl } from "../../services/apiUrl.js";
 
 export default function ReservationQrCode({ reservation }) {
   const settings = useSettings();
@@ -21,7 +22,7 @@ export default function ReservationQrCode({ reservation }) {
 
       try {
         const response = await fetch(
-          `http://localhost:5000/api/reservations/${encodeURIComponent(reservation.id)}/qr`,
+          apiUrl(`reservations/${encodeURIComponent(reservation.id)}/qr`),
           { method: "POST" },
         );
         const data = await response.json();

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, CalendarDays, BedSingle } from "lucide-react";
 
 import Header from "../components/CustomerHeader.jsx";
@@ -19,13 +20,16 @@ import BookServices from "./BookServices.jsx";
 import CapsuleAvailability from "./capsuleAvailability.jsx";
 
 import ActivityLog from "../../shared/components/ActivityLog.jsx";
+import { API_ROOT as API } from "../../services/apiUrl.js";
+import { apiUrl } from "../../services/apiUrl.js";
 
 import { CAPSULES, RESERVATIONS, getUser } from "../data/customerDashboardData.js";
 import { getServicePhotos } from "../data/servicePhotos.js";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
-
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
+import {
+  CUSTOMER_SECTION_PATHS,
+  getCustomerSectionFromPath,
+} from "../customerRoutes.js";
 
 function dateInputValue(value) {
   const date = new Date(value);
@@ -42,11 +46,14 @@ function timeInputValue(value) {
 }
 
 export default function CustomerDashboard() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   /* =====================================================
       BASIC STATES
   ====================================================== */
 
-  const [active, setActive] = useState("Dashboard");
+  const active = getCustomerSectionFromPath(location.pathname);
   const [query, setQuery] = useState("");
   const [selectedReservation, setSelectedReservation] = useState(null);
   const [notifications, setNotifications] = useState([]);
@@ -76,8 +83,17 @@ export default function CustomerDashboard() {
 
   // Single entry point for all section changes so forbidden pages cannot be opened.
   function changeSection(section) {
-    if (!canAccessPage(user, section)) return;
-    setActive(section);
+    const normalizedSection =
+      section === "History" ? "Reservation History" : section;
+    if (!canAccessPage(user, normalizedSection)) return;
+
+    const path = CUSTOMER_SECTION_PATHS[normalizedSection];
+    if (!path) {
+      console.error(`Unknown customer section: ${normalizedSection}`);
+      return;
+    }
+
+    if (location.pathname !== path) navigate(path);
   }
 
   /* =====================================================
@@ -221,7 +237,7 @@ export default function CustomerDashboard() {
         }
 
         const token = sessionStorage.getItem("token");
-        const response = await fetch("http://localhost:5000/api/reservations", {
+        const response = await fetch(apiUrl("reservations"), {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
         const data = await response.json();
@@ -620,7 +636,7 @@ export default function CustomerDashboard() {
       ================================================== */
 
       const response = await fetch(
-        `http://localhost:5000/api/reservations/${reservation.id}`,
+        apiUrl(`reservations/${encodeURIComponent(reservation.id)}`),
         {
           method: "PATCH",
           headers: {
@@ -739,7 +755,7 @@ export default function CustomerDashboard() {
     let data;
     try {
       response = await fetch(
-        `http://localhost:5000/api/reservations/${selectedReservation.id}`,
+        apiUrl(`reservations/${encodeURIComponent(selectedReservation.id)}`),
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },

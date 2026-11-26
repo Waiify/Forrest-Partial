@@ -8,6 +8,96 @@ const {
   heartbeatEditLock,
   releaseEditLock,
 } = require('../utils/editLocks');
+const {
+  escapeRegex,
+  hasListQuery,
+  parseListOptions,
+} = require('../utils/listQuery');
+
+const RESERVATION_SORT_FIELDS = {
+  start_at: 'startAt',
+  created_at: 'createdAt',
+  guest_name: 'guestName',
+  guest_email: 'guestEmail',
+  status: 'status',
+  payment_status: 'paymentStatus',
+  capsule_id: 'capsuleId',
+  total_price: 'totalPrice',
+};
+const RESERVATION_LIST_QUERY_KEYS = [
+  'search',
+  'status',
+  'payment_status',
+  'capsule_id',
+  'start_after',
+  'start_before',
+  'sort',
+  'page',
+  'limit',
+];
+
+function getReservationListFilter(query, baseFilter) {
+  const filter = { ...baseFilter };
+  const conditions = [];
+  if (query.search !== undefined) {
+    if (typeof query.search !== 'string' || query.search.length > 100) {
+      return { error: 'search must be a string of 100 characters or fewer' };
+    }
+    const search = query.search.trim();
+    if (search) {
+      const expression = new RegExp(escapeRegex(search), 'i');
+      conditions.push({
+        $or: [{ guestName: expression }, { guestEmail: expression }],
+      });
+    }
+  }
+  if (query.status !== undefined) {
+    if (!['Pending', 'Confirmed', 'Checked in', 'Completed', 'Cancelled'].includes(query.status)) {
+      return { error: 'status is not a valid reservation status' };
+    }
+    filter.status = query.status;
+  }
+  if (query.payment_status !== undefined) {
+    if (!['Unpaid', 'Paid', 'Refunded'].includes(query.payment_status)) {
+      return { error: 'payment_status must be Unpaid, Paid, or Refunded' };
+    }
+    if (query.payment_status === 'Unpaid') {
+      conditions.push({
+        $or: [
+          { paymentStatus: 'Unpaid' },
+          { paymentStatus: { $exists: false } },
+        ],
+      });
+    } else {
+      filter.paymentStatus = query.payment_status;
+    }
+  }
+  if (query.capsule_id !== undefined) {
+    const capsuleIds = Array.isArray(query.capsule_id) ? query.capsule_id : [query.capsule_id];
+    if (
+      !capsuleIds.length
+      || capsuleIds.length > 100
+      || capsuleIds.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)
+    ) {
+      return { error: 'capsule_id must contain one or more valid capsule IDs' };
+    }
+    filter.capsuleId = capsuleIds.length === 1 ? capsuleIds[0] : { $in: capsuleIds };
+  }
+  const dateRange = {};
+  for (const [key, operator] of [['start_after', '$gte'], ['start_before', '$lt']]) {
+    if (query[key] === undefined) continue;
+    if (typeof query[key] !== 'string' || query[key].length > 40 || Number.isNaN(Date.parse(query[key]))) {
+      return { error: `${key} must be a valid date/time` };
+    }
+    dateRange[operator] = new Date(query[key]);
+  }
+  if (dateRange.$gte && dateRange.$lt && dateRange.$gte >= dateRange.$lt) {
+    return { error: 'start_after must be earlier than start_before' };
+  }
+  if (Object.keys(dateRange).length) filter.startAt = dateRange;
+  if (conditions.length) filter.$and = conditions;
+  return { filter };
+}
 
 module.exports = function createReservationsController(context) {
   const {
@@ -80,8 +170,27 @@ module.exports = function createReservationsController(context) {
     listReservations: async (req, res) => {
       try {
         const filter = req.authUser.role === 'customer' ? { customerId: req.authUser._id } : {};
-        const reservations = await Reservation.find(filter).sort({ startAt: 1, createdAt: -1 }).lean();
-        res.json(reservations);
+        const queryRequested = hasListQuery(req.query, RESERVATION_LIST_QUERY_KEYS);
+        if (!queryRequested) {
+          const reservations = await Reservation.find(filter).sort({ startAt: 1, createdAt: -1 }).lean();
+          return res.json(reservations);
+        }
+        const filtered = getReservationListFilter(req.query, filter);
+        if (filtered.error) return res.status(400).json({ message: filtered.error });
+        const options = parseListOptions(req.query, RESERVATION_SORT_FIELDS, '-created_at');
+        if (options.error) return res.status(400).json({ message: options.error });
+        const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+        const reservationsQuery = Reservation.find(filtered.filter).sort(options.sort);
+        if (hasPagination) reservationsQuery.skip(options.skip).limit(options.limit);
+        const reservations = await reservationsQuery.lean();
+        if (!hasPagination) return res.json(reservations);
+        const total = await Reservation.countDocuments(filtered.filter);
+        return res.json({
+          items: reservations,
+          total,
+          page: options.page,
+          pages: Math.max(1, Math.ceil(total / options.limit)),
+        });
       } catch (err) {
         console.error(err);
         res.status(500).json({ message: 'Could not load reservations' });

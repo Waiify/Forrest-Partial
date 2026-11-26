@@ -9,6 +9,7 @@ module.exports = function registerRoutes(app, context, controllers) {
     requireLogin,
   } = context;
   app.post('/verify-captcha', controllers.verifyCaptcha);
+  app.post('/api/auth/verify-captcha', controllers.verifyCaptcha);
   app.post('/api/auth/logout', requireLogin, controllers.logout);
   app.get('/api/auth/me', requireLogin, controllers.getCurrentUser);
   app.post('/api/auth/signup', controllers.signup);

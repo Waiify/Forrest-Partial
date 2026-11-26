@@ -8,10 +8,9 @@ import Header from "../components/AdminHeader.jsx";
 import Sidebar from "../components/Adminsidebar.jsx";
 import useSettings from "../../hooks/useSettings2.js";
 import { hasCurrentPermission, readSessionUser } from "../../utils/permissionUtils.js";
+import { API_ROOT as API } from "../../services/apiUrl.js";
+const ADMIN_API = `${API}/admin`;
 
-//strip a trailing slash and make sure the URL ends in /api
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 const PAGE_SIZE = 20;
 const TYPES = ["Payment", "Refund", "Void"];
 const METHODS = ["Cash", "GCash", "Card", "Bank Transfer", "Other"];
@@ -188,13 +187,13 @@ export default function AdminReports() {
   const driveEnabled = settings?.googleDriveEnabled !== false && driveStatus?.enabled !== false;
 
   function handleNavigate(section) {
-    if (section === "Customers") return navigate("/customers");
-    if (section === "Settings") return navigate("/settings");
-    if (section === "Capsule") return navigate("/capsule");
-    if (section === "Reservation") return navigate("/reservation");
-    if (section === "Reports" || section === "transactions") return navigate("/reports");
-    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/management");
-    return navigate("/dashboard");
+    if (section === "Customers") return navigate("/api/admin/customers");
+    if (section === "Settings") return navigate("/api/admin/settings");
+    if (section === "Capsule") return navigate("/api/admin/capsules");
+    if (section === "Reservation") return navigate("/api/admin/reservations");
+    if (section === "Reports" || section === "transactions") return navigate("/api/admin/reports");
+    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/api/admin/users");
+    return navigate("/api/admin/dashboard");
   }
 
   // Wait until the admin stops typing before searching
@@ -228,8 +227,8 @@ export default function AdminReports() {
 
       try {
         const [list, totals] = await Promise.all([
-          withFilters("/reports", `page=${page}&limit=${PAGE_SIZE}`),
-          withFilters("/reports/summary"),
+          withFilters("/admin/reports", `page=${page}&limit=${PAGE_SIZE}`),
+          withFilters("/admin/reports/summary"),
         ]);
 
         if (!current) return;
@@ -257,7 +256,7 @@ export default function AdminReports() {
     const loadDriveStatus = async () => {
       try {
         const status = await readResponse(
-          await request(`${API}/drive/status`, { headers: adminHeaders() })
+          await request(`${ADMIN_API}/drive/status`, { headers: adminHeaders() })
         );
         if (current) setDriveStatus(status);
       } catch (err) {
@@ -294,7 +293,7 @@ export default function AdminReports() {
     setError("");
     try {
       const result = await readResponse(
-        await request(`${API}/drive/authorize`, { headers: adminHeaders() })
+        await request(`${ADMIN_API}/drive/authorize`, { headers: adminHeaders() })
       );
       window.location.assign(result.authorizationUrl);
     } catch (err) {
@@ -305,7 +304,7 @@ export default function AdminReports() {
 
   async function saveExportToDrive(exportId, localCopyMessage = "PDF saved to your computer") {
     try {
-      const driveResponse = await request(`${API}/reports/export-to-drive`, {
+      const driveResponse = await request(`${ADMIN_API}/reports/export-to-drive`, {
         method: "POST",
         headers: { ...adminHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({ exportId }),
@@ -349,7 +348,7 @@ export default function AdminReports() {
         }
       }
 
-      const response = await request(`${API}/reports/export?${filterQuery}`, { headers: adminHeaders() });
+      const response = await request(`${ADMIN_API}/reports/export?${filterQuery}`, { headers: adminHeaders() });
       if (!response.ok) await readResponse(response); // throws with the server's message
       const blob = await response.blob();
       const exportId = response.headers.get("X-Report-Export-Id");
@@ -400,7 +399,7 @@ export default function AdminReports() {
     setNotice("");
     try {
       const result = await readResponse(
-        await request(`${API}/reports/backfill`, { method: "POST", headers: adminHeaders() })
+        await request(`${ADMIN_API}/reports/backfill`, { method: "POST", headers: adminHeaders() })
       );
       setNotice(
         result.created

@@ -155,7 +155,7 @@ export default function Header({
 
     setShowProfileMenu(false);
 
-    window.location.href = "/login";
+    window.location.href = "/api/auth/login";
   };
 
   // Navigate to profile

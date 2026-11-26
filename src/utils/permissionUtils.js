@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { authApiUrl } from "../services/authApi.js";
 
 export const LEGACY_STAFF_PERMISSIONS = {
   dashboard: ["view"],
@@ -14,9 +15,7 @@ export const LEGACY_CUSTOMER_PERMISSIONS = {
   spaces: ["view"],
 };
 
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API_URL = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
-const ME_URL = `${API_URL}/auth/me`;
+const ME_URL = authApiUrl("me");
 
 export function readSessionUser() {
   try {
@@ -62,21 +61,29 @@ const PAGE_PERMISSIONS = {
   StaffDashboard: { resource: "dashboard", action: "view" },
   "/StaffDashboard": { resource: "dashboard", action: "view" },
   "/staff-dashboard": { resource: "dashboard", action: "view" },
+  "/api/staff/dashboard": { resource: "dashboard", action: "view" },
 
   StaffSpacesandServicesManagement: { resource: "spaces", action: "view" },
   "/StaffSpacesandServicesManagement": { resource: "spaces", action: "view" },
+  "/api/staff/service-management": { resource: "spaces", action: "view" },
   StaffSpacesandServicesAvailability: { resource: "spaces", action: "view" },
   "/StaffSpacesandServicesAvailability": { resource: "spaces", action: "view" },
+  "/api/staff/service-availability": { resource: "spaces", action: "view" },
 
   StaffReservation: { resource: "reservations", action: "view" },
   "/StaffReservation": { resource: "reservations", action: "view" },
+  "/api/staff/reservations": { resource: "reservations", action: "view" },
   StaffReservationHistory: { resource: "reservations", action: "view" },
   "/StaffReservationHistory": { resource: "reservations", action: "view" },
+  "/api/staff/reservation-history": { resource: "reservations", action: "view" },
   StaffQRScanner: { resource: "reservations", action: "update" },
   "/StaffQRScanner": { resource: "reservations", action: "update" },
+  "/api/staff/qr-scanner": { resource: "reservations", action: "update" },
 
   Customers: { resource: "customers", action: "view" },
   "/customers": { resource: "customers", action: "view" },
+  "/api/users": { resource: "customers", action: "view" },
+  "/api/admin/customers": { resource: "customers", action: "view" },
 
   // Customer panel sections (single-page dashboard).
   "Book Services": { resource: "reservations", action: "create" },

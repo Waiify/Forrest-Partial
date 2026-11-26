@@ -1,5 +1,4 @@
-const API_ROOT = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API_URL = API_ROOT.endsWith("/api") ? API_ROOT : `${API_ROOT}/api`;
+import { authApiUrl } from "../services/authApi.js";
 
 export async function recordLogout() {
   const controller = new AbortController();
@@ -7,7 +6,7 @@ export async function recordLogout() {
   const token = sessionStorage.getItem("token");
 
   try {
-    const response = await fetch(`${API_URL}/auth/logout`, {
+    const response = await fetch(authApiUrl("logout"), {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       signal: controller.signal,

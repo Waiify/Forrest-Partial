@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -9,9 +9,8 @@ import useRecordEditLock, {
   getEditLockConflictMessage,
 } from "../../hooks/useRecordEditLock.js";
 import Swal from "sweetalert2";
+import { API_ROOT as API_URL } from "../../services/apiUrl.js";
 
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API_URL = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 const PAGE_SIZE = 10;
 const compactSwal = Swal.mixin({
   position: "top",
@@ -123,6 +122,51 @@ async function readResponse(response, fallback) {
     const error = new Error(data.message || fallback);
     error.code = data.code;
     throw error;
+  }
+  return data;
+}
+
+function normalizeManagedUsersResponse(data, query) {
+  if (Array.isArray(data)) {
+    const search = query.search.trim().toLowerCase();
+    const filtered = data
+      .filter((user) => (
+        (!search || `${user.name || ""} ${user.email || ""}`.toLowerCase().includes(search))
+        && (query.role === "all" || user.role === query.role)
+        && (query.status === "all" || user.status === query.status)
+      ))
+      .sort((left, right) => {
+        const key = query.sort.key;
+        const leftValue = key === "created_at"
+          ? new Date(left.createdAt).getTime() || 0
+          : String(left[key] || "").toLowerCase();
+        const rightValue = key === "created_at"
+          ? new Date(right.createdAt).getTime() || 0
+          : String(right[key] || "").toLowerCase();
+        const order = leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
+        return query.sort.dir === "asc" ? order : -order;
+      });
+    const total = filtered.length;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const page = Math.min(query.page, pages);
+    const summary = data.reduce((counts, user) => {
+      counts.total += 1;
+      if (user.status === "active") counts.active += 1;
+      if (user.status === "disabled") counts.disabled += 1;
+      if (counts[user.role] !== undefined) counts[user.role] += 1;
+      if (user.role === "admin" && user.status === "active") counts.activeAdmins += 1;
+      return counts;
+    }, { total: 0, active: 0, disabled: 0, customer: 0, staff: 0, admin: 0, activeAdmins: 0 });
+    return {
+      items: filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+      total,
+      page,
+      pages,
+      summary,
+    };
+  }
+  if (!Array.isArray(data?.items) || !data.summary || !Number.isInteger(data.pages)) {
+    throw new Error("The server returned an invalid user list.");
   }
   return data;
 }
@@ -645,56 +689,41 @@ function SortHeader({ label, field, sort, onSort, className = "" }) {
   );
 }
 
-function UserTable({ users, currentUserId, onToggleStatus, onUpdateAccess }) {
+function UserTable({
+  users,
+  currentUserId,
+  onToggleStatus,
+  onUpdateAccess,
+  query,
+  onQueryChange,
+  total,
+  pages,
+  summary,
+}) {
   const [editingUser, setEditingUser] = useState(null);
-  const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [sort, setSort] = useState({ key: "name", dir: "asc" });
-  const [page, setPage] = useState(1);
-
-  const activeAdminCount = users.filter((user) => user.role === "admin" && user.status === "active").length;
-  const counts = useMemo(() => {
-    const result = { all: users.length, admin: 0, staff: 0, customer: 0 };
-    users.forEach((user) => { if (result[user.role] !== undefined) result[user.role] += 1; });
-    return result;
-  }, [users]);
-
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const value = (user) => (sort.key === "createdAt"
-      ? new Date(user.createdAt).getTime() || 0
-      : String(user[sort.key] || "").toLowerCase());
-    return users
-      .filter((user) => (
-        `${user.name} ${user.email}`.toLowerCase().includes(query)
-        && (roleFilter === "all" || user.role === roleFilter)
-        && (statusFilter === "all" || user.status === statusFilter)
-      ))
-      .sort((a, b) => {
-        const [x, y] = [value(a), value(b)];
-        const order = x < y ? -1 : x > y ? 1 : 0;
-        return sort.dir === "asc" ? order : -order;
-      });
-  }, [users, search, roleFilter, statusFilter, sort]);
-
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const filtersActive = search || roleFilter !== "all" || statusFilter !== "all";
-
-  useEffect(() => { setPage(1); }, [search, roleFilter, statusFilter]);
+  const currentPage = query.page;
+  const activeAdminCount = summary.activeAdmins;
+  const counts = {
+    all: summary.total,
+    admin: summary.admin,
+    staff: summary.staff,
+    customer: summary.customer,
+  };
+  const filtersActive = query.search || query.role !== "all" || query.status !== "all";
+  const visible = users;
 
   function toggleSort(key) {
-    setSort((previous) => (previous.key === key
-      ? { key, dir: previous.dir === "asc" ? "desc" : "asc" }
-      : { key, dir: "asc" }));
+    onQueryChange({
+      ...query,
+      sort: query.sort.key === key
+        ? { key, dir: query.sort.dir === "asc" ? "desc" : "asc" }
+        : { key, dir: "asc" },
+      page: 1,
+    });
   }
 
   function clearFilters() {
-    setSearch("");
-    setRoleFilter("all");
-    setStatusFilter("all");
+    onQueryChange({ ...query, search: "", role: "all", status: "all", page: 1 });
   }
 
   return (
@@ -706,14 +735,14 @@ function UserTable({ users, currentUserId, onToggleStatus, onUpdateAccess }) {
               key={tab.id}
               type="button"
               role="tab"
-              aria-selected={roleFilter === tab.id}
-              onClick={() => setRoleFilter(tab.id)}
+              aria-selected={query.role === tab.id}
+              onClick={() => onQueryChange({ ...query, role: tab.id, page: 1 })}
               className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                roleFilter === tab.id ? "bg-[#0B3B2A] text-white" : "text-slate-600 hover:bg-slate-100"
+                query.role === tab.id ? "bg-[#0B3B2A] text-white" : "text-slate-600 hover:bg-slate-100"
               }`}
             >
               {tab.label}
-              <span className={`ml-1.5 text-xs ${roleFilter === tab.id ? "text-white/70" : "text-slate-400"}`}>
+              <span className={`ml-1.5 text-xs ${query.role === tab.id ? "text-white/70" : "text-slate-400"}`}>
                 {counts[tab.id]}
               </span>
             </button>
@@ -723,15 +752,15 @@ function UserTable({ users, currentUserId, onToggleStatus, onUpdateAccess }) {
           <input
             type="search"
             aria-label="Search users"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            value={query.search}
+            onChange={(event) => onQueryChange({ ...query, search: event.target.value, page: 1 })}
             placeholder="Search name or email"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0B3B2A] focus:outline-none focus:ring-2 focus:ring-[#0B3B2A]/20 sm:w-64"
           />
           <select
             aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            value={query.status}
+            onChange={(event) => onQueryChange({ ...query, status: event.target.value, page: 1 })}
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#0B3B2A] focus:outline-none focus:ring-2 focus:ring-[#0B3B2A]/20"
           >
             <option value="all">Any status</option>
@@ -745,11 +774,11 @@ function UserTable({ users, currentUserId, onToggleStatus, onUpdateAccess }) {
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
             <tr>
-              <SortHeader label="User" field="name" sort={sort} onSort={toggleSort} />
-              <SortHeader label="Type" field="role" sort={sort} onSort={toggleSort} />
+              <SortHeader label="User" field="name" sort={query.sort} onSort={toggleSort} />
+              <SortHeader label="Type" field="role" sort={query.sort} onSort={toggleSort} />
               <th className="px-4 py-3 font-medium">Access</th>
-              <SortHeader label="Status" field="status" sort={sort} onSort={toggleSort} />
-              <SortHeader label="Created" field="createdAt" sort={sort} onSort={toggleSort} />
+              <SortHeader label="Status" field="status" sort={query.sort} onSort={toggleSort} />
+              <SortHeader label="Created" field="created_at" sort={query.sort} onSort={toggleSort} />
               <th className="px-4 py-3 text-right font-medium">Actions</th>
             </tr>
           </thead>
@@ -830,24 +859,24 @@ function UserTable({ users, currentUserId, onToggleStatus, onUpdateAccess }) {
 
       <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 text-sm text-slate-500">
         <span>
-          {filtered.length === 0
+          {total === 0
             ? "0 users"
-            : `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, filtered.length)} of ${filtered.length}`}
+            : `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, total)} of ${total}`}
         </span>
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setPage(currentPage - 1)}
+            onClick={() => onQueryChange({ ...query, page: currentPage - 1 })}
             disabled={currentPage <= 1}
             className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium hover:bg-slate-50 disabled:opacity-40"
           >
             Previous
           </button>
-          <span className="text-xs">Page {currentPage} of {pageCount}</span>
+          <span className="text-xs">Page {currentPage} of {pages}</span>
           <button
             type="button"
-            onClick={() => setPage(currentPage + 1)}
-            disabled={currentPage >= pageCount}
+            onClick={() => onQueryChange({ ...query, page: currentPage + 1 })}
+            disabled={currentPage >= pages}
             className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-medium hover:bg-slate-50 disabled:opacity-40"
           >
             Next
@@ -870,14 +899,13 @@ function UserTable({ users, currentUserId, onToggleStatus, onUpdateAccess }) {
 
 /* ---------- Page ---------- */
 
-function SummaryStrip({ users }) {
-  const active = users.filter((user) => user.status === "active").length;
+function SummaryStrip({ summary }) {
   const items = [
-    { label: "Total accounts", value: users.length },
-    { label: "Active", value: active },
-    { label: "Disabled", value: users.length - active },
-    { label: "Staff", value: users.filter((user) => user.role === "staff").length },
-    { label: "Administrators", value: users.filter((user) => user.role === "admin").length },
+    { label: "Total accounts", value: summary.total },
+    { label: "Active", value: summary.active },
+    { label: "Disabled", value: summary.disabled },
+    { label: "Staff", value: summary.staff },
+    { label: "Administrators", value: summary.admin },
   ];
   return (
     <dl className="grid grid-cols-2 divide-x divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:grid-cols-3 sm:divide-y-0 lg:grid-cols-5">
@@ -895,26 +923,68 @@ export default function Management() {
   const navigate = useNavigate();
   const location = useLocation();
   const [users, setUsers] = useState([]);
+  const [listMeta, setListMeta] = useState({
+    total: 0,
+    pages: 1,
+    summary: { total: 0, active: 0, disabled: 0, customer: 0, staff: 0, admin: 0, activeAdmins: 0 },
+  });
+  const [query, setQuery] = useState({
+    search: "",
+    role: "all",
+    status: "all",
+    sort: { key: "name", dir: "asc" },
+    page: 1,
+  });
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const lockConflictAttempts = useRef(new Map());
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const currentUserId = readCurrentUserId();
-  const active = location.pathname === "/management" || location.pathname === "/staff-management"
+  const active = ["/api/admin/users", "/management", "/staff-management"].includes(location.pathname)
     ? "User Management"
     : "Dashboard";
 
   useEffect(() => {
-    let activeRequest = true;
-    fetch(`${API_URL}/admin/users`, { headers: adminHeaders() })
-      .then((response) => readResponse(response, "Failed to load user accounts."))
-      .then((data) => { if (activeRequest) setUsers(data); })
-      .catch((error) => { if (activeRequest) setLoadError(error.message); })
-      .finally(() => { if (activeRequest) setLoading(false); });
-    return () => { activeRequest = false; };
-  }, []);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({
+        page: String(query.page),
+        limit: String(PAGE_SIZE),
+        sort: `${query.sort.dir === "desc" ? "-" : ""}${query.sort.key}`,
+      });
+      if (query.search.trim()) params.set("search", query.search.trim());
+      if (query.role !== "all") params.set("role", query.role);
+      if (query.status !== "all") params.set("status", query.status);
+
+      setLoading(true);
+      setLoadError("");
+      fetch(`${API_URL}/admin/users?${params}`, {
+        headers: adminHeaders(),
+        signal: controller.signal,
+      })
+        .then((response) => readResponse(response, "Failed to load user accounts."))
+        .then((data) => {
+          const result = normalizeManagedUsersResponse(data, query);
+          setUsers(result.items);
+          setListMeta(result);
+          setHasLoaded(true);
+        })
+        .catch((error) => {
+          if (error.name !== "AbortError") setLoadError(error.message);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, refreshVersion]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -923,7 +993,7 @@ export default function Management() {
   }, [notice]);
 
   async function createUser(user) {
-    const created = await readResponse(
+    await readResponse(
       await fetch(`${API_URL}/admin/users`, {
         method: "POST",
         headers: { ...adminHeaders(), "Content-Type": "application/json" },
@@ -931,7 +1001,9 @@ export default function Management() {
       }),
       "Could not create account."
     );
-    setUsers((previous) => [created, ...previous]);
+    setCreating(false);
+    setQuery((previous) => ({ ...previous, page: 1 }));
+    setRefreshVersion((previous) => previous + 1);
   }
 
   async function updateUser(id, update) {
@@ -943,7 +1015,7 @@ export default function Management() {
       }),
       "Could not update account."
     );
-    setUsers((previous) => previous.map((user) => (user._id === id ? updated : user)));
+    setRefreshVersion((previous) => previous + 1);
     setActionError("");
     return updated;
   }
@@ -1014,16 +1086,16 @@ export default function Management() {
   }
 
   function handleNavigate(section) {
-    if (section === "Customers") return navigate("/customers");
-    if (section === "Capsule") return navigate("/capsule");
+    if (section === "Customers") return navigate("/api/admin/customers");
+    if (section === "Capsule") return navigate("/api/admin/capsules");
     if (section === "Management" || section === "Staff Management" || section === "User Management") {
-      return navigate("/management");
+      return navigate("/api/admin/users");
     }
-    if (section === "Reservation") return navigate("/reservation");
-    if (section === "Reports" || section === "transactions") return navigate("/reports");
-    if (section === "Audit Logs") return navigate("/audit-logs");
-    if (section === "Settings") return navigate("/settings");
-    navigate("/dashboard");
+    if (section === "Reservation") return navigate("/api/admin/reservations");
+    if (section === "Reports" || section === "transactions") return navigate("/api/admin/reports");
+    if (section === "Audit Logs") return navigate("/api/admin/audit-logs");
+    if (section === "Settings") return navigate("/api/admin/settings");
+    navigate("/api/admin/dashboard");
   }
 
   return (
@@ -1061,19 +1133,24 @@ export default function Management() {
               </div>
             )}
 
-            {loading ? (
+            {loading && !hasLoaded ? (
               <div className="space-y-3" aria-busy="true" aria-label="Loading user accounts">
                 <div className="h-20 animate-pulse rounded-xl bg-slate-200/70" />
                 <div className="h-72 animate-pulse rounded-xl bg-slate-200/70" />
               </div>
             ) : !loadError && (
               <>
-                <SummaryStrip users={users} />
+                <SummaryStrip summary={listMeta.summary} />
                 <UserTable
                   users={users}
                   currentUserId={currentUserId}
                   onToggleStatus={toggleStatus}
                   onUpdateAccess={saveAccess}
+                  query={query}
+                  onQueryChange={setQuery}
+                  total={listMeta.total}
+                  pages={listMeta.pages}
+                  summary={listMeta.summary}
                 />
               </>
             )}

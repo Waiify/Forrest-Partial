@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
-import { userHasPermission } from "../../utils/permissionUtils.js";
+import { authApiUrl } from "../../services/authApi.js";
+import { readSessionUser, userHasPermission } from "../../utils/permissionUtils.js";
 import { clearLocalSession } from "../../utils/sessionSync.js";
-
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API_URL = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 
 export default function StaffPermissionGate({
   resource,
@@ -14,26 +12,33 @@ export default function StaffPermissionGate({
   customerOnly = false,
   children,
 }) {
+  const cachedUser = readSessionUser();
   const [attempt, setAttempt] = useState(0);
-  const [status, setStatus] = useState("checking");
-  const [user, setUser] = useState(null);
+  const [status, setStatus] = useState(() => {
+    if (!sessionStorage.getItem("token")) return "unauthorized";
+    return cachedUser?.role ? "ready" : "checking";
+  });
+  const [user, setUser] = useState(cachedUser);
+  const hasCachedUser = useRef(Boolean(cachedUser?.role));
 
   const verifySession = useCallback(async () => {
     const token = sessionStorage.getItem("token");
     if (!token) {
+      hasCachedUser.current = false;
       setStatus("unauthorized");
       setUser(null);
       return;
     }
 
-    setStatus("checking");
+    if (!hasCachedUser.current) setStatus("checking");
     try {
-      const response = await fetch(`${API_URL}/auth/me`, {
+      const response = await fetch(authApiUrl("me"), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (response.status === 401 || response.status === 403) {
         clearLocalSession();
         window.dispatchEvent(new CustomEvent("userUpdated", { detail: null }));
+        hasCachedUser.current = false;
         setUser(null);
         setStatus("unauthorized");
         return;
@@ -44,10 +49,12 @@ export default function StaffPermissionGate({
       if (!verifiedUser?.role) throw new Error("The server returned an invalid account.");
       sessionStorage.setItem("user", JSON.stringify(verifiedUser));
       window.dispatchEvent(new CustomEvent("userUpdated", { detail: verifiedUser }));
+      hasCachedUser.current = true;
       setUser(verifiedUser);
       setStatus("ready");
-    } catch {
-      setStatus("error");
+    } catch (error) {
+      console.error("Could not verify the current session.", error);
+      if (!hasCachedUser.current) setStatus("error");
     }
   }, []);
 
@@ -66,23 +73,23 @@ export default function StaffPermissionGate({
       </div>
     );
   }
-  if (status === "unauthorized") return <Navigate to="/login" replace />;
+  if (status === "unauthorized") return <Navigate to="/api/auth/login" replace />;
 
   const isAdmin = user.role === "admin";
   const isStaff = user.role === "staff";
   const isCustomer = user.role === "customer";
 
   if (customerOnly) {
-    return isCustomer ? children : <Navigate to={isAdmin ? "/dashboard" : isStaff ? "/StaffDashboard" : "/login"} replace />;
+    return isCustomer ? children : <Navigate to={isAdmin ? "/api/admin/dashboard" : isStaff ? "/api/staff/dashboard" : "/api/auth/login"} replace />;
   }
   if (staffOnly) {
-    return isStaff ? children : <Navigate to={isAdmin ? "/dashboard" : isCustomer ? "/customer-dashboard" : "/login"} replace />;
+    return isStaff ? children : <Navigate to={isAdmin ? "/api/admin/dashboard" : isCustomer ? "/api/customer/dashboard" : "/api/auth/login"} replace />;
   }
   if (resource === "adminOnly") {
-    return isAdmin ? children : <Navigate to={isStaff ? (fallback || "/StaffDashboard") : isCustomer ? "/customer-dashboard" : "/login"} replace />;
+    return isAdmin ? children : <Navigate to={isStaff ? (fallback || "/api/staff/dashboard") : isCustomer ? "/api/customer/dashboard" : "/api/auth/login"} replace />;
   }
   if (isCustomer) return <Navigate to="/customer-dashboard" replace />;
-  if (!isAdmin && !isStaff) return <Navigate to="/login" replace />;
+  if (!isAdmin && !isStaff) return <Navigate to="/api/auth/login" replace />;
   if (isStaff && resource && action && !userHasPermission(user, resource, action)) {
     return <Navigate to={fallback || "/"} replace />;
   }

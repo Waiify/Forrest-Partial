@@ -9,6 +9,56 @@ const {
   heartbeatEditLock,
   releaseEditLock,
 } = require('../utils/editLocks');
+const {
+  escapeRegex,
+  hasListQuery,
+  parseListOptions,
+} = require('../utils/listQuery');
+
+const USER_SORT_FIELDS = {
+  created_at: 'createdAt',
+  email: 'email',
+  name: ['firstName', 'lastName'],
+  role: 'role',
+  status: 'status',
+};
+const USER_LIST_QUERY_KEYS = ['search', 'role', 'status', 'sort', 'page', 'limit'];
+
+function getUserListFilter(query, baseFilter, allowRole) {
+  const filter = { ...baseFilter };
+  if (allowRole && query.role && query.role !== 'all') {
+    if (!['customer', 'staff', 'admin'].includes(query.role)) {
+      return { error: 'role must be customer, staff, admin, or all' };
+    }
+    filter.role = query.role;
+  }
+  if (query.status && query.status !== 'all') {
+    if (!['active', 'disabled'].includes(query.status)) {
+      return { error: 'status must be active, disabled, or all' };
+    }
+    filter.status = query.status;
+  }
+  if (query.search !== undefined) {
+    if (typeof query.search !== 'string' || query.search.length > 100) {
+      return { error: 'search must be a string of 100 characters or fewer' };
+    }
+    const terms = query.search.trim().split(/\s+/).filter(Boolean);
+    if (terms.length) {
+      filter.$and = terms.map((term) => {
+        const expression = new RegExp(escapeRegex(term), 'i');
+        return {
+          $or: [
+            { firstName: expression },
+            { lastName: expression },
+            { email: expression },
+            { username: expression },
+          ],
+        };
+      });
+    }
+  }
+  return { filter };
+}
 
 module.exports = function createUsersController(context) {
   const {
@@ -23,11 +73,24 @@ module.exports = function createUsersController(context) {
   return {
     listCustomers: async (req, res) => {
       try {
-        const users = await User.find({ role: 'customer' })
+        const queryRequested = hasListQuery(req.query, USER_LIST_QUERY_KEYS);
+        const { filter, error } = getUserListFilter(req.query, { role: 'customer' }, false);
+        if (error) return res.status(400).json({ message: error });
+        const options = parseListOptions(req.query, USER_SORT_FIELDS, '-created_at');
+        if (options.error) return res.status(400).json({ message: options.error });
+        const usersQuery = User.find(filter)
           .select('firstName lastName email username status createdAt')
-          .sort({ createdAt: -1 });
-    
-        res.json(users);
+          .sort(options.sort);
+        if (queryRequested) usersQuery.skip(options.skip).limit(options.limit);
+        const users = await usersQuery;
+        if (!queryRequested) return res.json(users);
+        const total = await User.countDocuments(filter);
+        return res.json({
+          items: users,
+          total,
+          page: options.page,
+          pages: Math.max(1, Math.ceil(total / options.limit)),
+        });
       } catch (err) {
         console.error(err);
         res.status(500).json({ message: 'Server error' });
@@ -121,8 +184,22 @@ module.exports = function createUsersController(context) {
     },
     listStaff: async (req, res) => {
       try {
-        const staff = await User.find({ role: 'staff' }).sort({ createdAt: -1 });
-        res.json(staff.map(toStaff));
+        const queryRequested = hasListQuery(req.query, USER_LIST_QUERY_KEYS);
+        const { filter, error } = getUserListFilter(req.query, { role: 'staff' }, false);
+        if (error) return res.status(400).json({ message: error });
+        const options = parseListOptions(req.query, USER_SORT_FIELDS, '-created_at');
+        if (options.error) return res.status(400).json({ message: options.error });
+        const staffQuery = User.find(filter).sort(options.sort);
+        if (queryRequested) staffQuery.skip(options.skip).limit(options.limit);
+        const staff = (await staffQuery).map(toStaff);
+        if (!queryRequested) return res.json(staff);
+        const total = await User.countDocuments(filter);
+        return res.json({
+          items: staff,
+          total,
+          page: options.page,
+          pages: Math.max(1, Math.ceil(total / options.limit)),
+        });
       } catch (err) {
         console.error(err);
         res.status(500).json({ message: 'Server error' });
@@ -271,9 +348,55 @@ module.exports = function createUsersController(context) {
     },
     listManagedUsers: async (req, res) => {
       try {
-        const users = await User.find().select('firstName lastName email role status permissions createdAt')
-          .sort({ createdAt: -1 }).lean();
-        res.json(users.map(toManagedUser));
+        const queryRequested = hasListQuery(req.query, USER_LIST_QUERY_KEYS);
+        const { filter, error } = getUserListFilter(req.query, {}, true);
+        if (error) return res.status(400).json({ message: error });
+        const options = parseListOptions(req.query, USER_SORT_FIELDS, '-created_at');
+        if (options.error) return res.status(400).json({ message: options.error });
+        const usersQuery = User.find(filter)
+          .select('firstName lastName email role status permissions createdAt')
+          .sort(options.sort);
+        if (queryRequested) {
+          usersQuery.skip(options.skip).limit(options.limit);
+        } else {
+          usersQuery.lean();
+        }
+        const users = (await usersQuery).map(toManagedUser);
+        if (!queryRequested) return res.json(users);
+
+        const [
+          total,
+          active,
+          disabled,
+          customerCount,
+          staffCount,
+          adminCount,
+          activeAdmins,
+        ] = await Promise.all([
+          User.countDocuments({}),
+          User.countDocuments({ status: 'active' }),
+          User.countDocuments({ status: 'disabled' }),
+          User.countDocuments({ role: 'customer' }),
+          User.countDocuments({ role: 'staff' }),
+          User.countDocuments({ role: 'admin' }),
+          User.countDocuments({ role: 'admin', status: 'active' }),
+        ]);
+        const filteredTotal = await User.countDocuments(filter);
+        return res.json({
+          items: users,
+          total: filteredTotal,
+          page: options.page,
+          pages: Math.max(1, Math.ceil(filteredTotal / options.limit)),
+          summary: {
+            total,
+            active,
+            disabled,
+            customer: customerCount,
+            staff: staffCount,
+            admin: adminCount,
+            activeAdmins,
+          },
+        });
       } catch (err) {
         console.error('Could not load managed users:', err);
         res.status(500).json({ message: 'Could not load users' });

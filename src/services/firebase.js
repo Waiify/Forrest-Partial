@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import { API_ROOT as API } from "./apiUrl.js";
 
 const originalConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
@@ -10,8 +11,6 @@ const originalConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || "",
 };
 
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 let clientKeysPromise;
 let authPromise;
 

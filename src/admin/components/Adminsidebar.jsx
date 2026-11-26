@@ -19,7 +19,7 @@ import { userHasPermission } from "../../utils/permissionUtils.js";
 
 // An item with `children` becomes a dropdown. Its children are normal nav items.
 // The "Integration" child uses id "Settings" so AdminSettings (active="Settings")
-// highlights it and your existing handleNavigate("Settings") -> "/settings" keeps working.
+// highlights it and handleNavigate("Settings") opens the canonical admin settings route.
 const NAV_ITEMS = [
   { group: "Overview", items: [{ id: "Dashboard", label: "Dashboard", icon: LayoutGrid }] },
   {
@@ -166,7 +166,7 @@ export default function Sidebar({ active, onNavigate }) {
   // The sidebar opens the Audit Logs page itself, so the other admin pages
   // don't need any change to their own handleNavigate.
   function handleClick(id) {
-    if (id === "Audit Logs") return navigate("/audit-logs");
+    if (id === "Audit Logs") return navigate("/api/admin/audit-logs");
     onNavigate(id);
   }
 

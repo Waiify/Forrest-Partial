@@ -6,12 +6,12 @@ import ActivityLog from "../../shared/components/ActivityLog.jsx";
 
 // Same routes and titles as the other staff pages
 const ROUTES = {
-  Dashboard: "/StaffDashboard",
-  StaffSpacesandServicesManagement: "/StaffSpacesandServicesManagement",
-  StaffSpacesandServicesAvailability: "/StaffSpacesandServicesAvailability",
-  StaffReservation: "/StaffReservation",
-  StaffReservationHistory: "/StaffReservationHistory",
-  StaffSystemLogs: "/StaffSystemLogs",
+  Dashboard: "/api/staff/dashboard",
+  StaffSpacesandServicesManagement: "/api/staff/service-management",
+  StaffSpacesandServicesAvailability: "/api/staff/service-availability",
+  StaffReservation: "/api/staff/reservations",
+  StaffReservationHistory: "/api/staff/reservation-history",
+  StaffSystemLogs: "/api/staff/system-logs",
 };
 
 const PAGE_TITLES = {

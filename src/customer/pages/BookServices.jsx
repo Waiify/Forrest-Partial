@@ -12,9 +12,7 @@ import {
 } from "lucide-react";
 import { CAPSULES as STATIC_CAPSULES } from "../data/customerDashboardData.js";
 import { getServicePhotos } from "../data/servicePhotos.js";
-
-const API_ROOT = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = API_ROOT.endsWith("/api") ? API_ROOT : `${API_ROOT}/api`;
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 const CAPSULE_DISPLAY_NAMES = new Map([
   ["A1", "R-06"],

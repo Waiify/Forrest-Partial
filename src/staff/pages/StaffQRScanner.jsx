@@ -5,8 +5,7 @@ import StaffHeader from "../components/StaffHeader.jsx";
 import StaffSidebar from "../components/StaffSidebar.jsx";
 import { readSessionUser } from "../../utils/permissionUtils.js";
 import useSettings from "../../hooks/useSettings2.js";
-
-const API = "http://localhost:5000/api";
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 export default function StaffQRScanner() {
   const navigate = useNavigate();
@@ -72,13 +71,13 @@ export default function StaffQRScanner() {
 
   const handleNavigate = (section) => {
     const routes = {
-      Dashboard: "/StaffDashboard",
-      StaffSpacesandServicesManagement: "/StaffSpacesandServicesManagement",
-      StaffSpacesandServicesAvailability: "/StaffSpacesandServicesAvailability",
-      StaffReservation: "/StaffReservation",
-      StaffReservationHistory: "/StaffReservationHistory",
-      StaffQRScanner: "/StaffQRScanner",
-      StaffSystemLogs: "/StaffSystemLogs",
+      Dashboard: "/api/staff/dashboard",
+      StaffSpacesandServicesManagement: "/api/staff/service-management",
+      StaffSpacesandServicesAvailability: "/api/staff/service-availability",
+      StaffReservation: "/api/staff/reservations",
+      StaffReservationHistory: "/api/staff/reservation-history",
+      StaffQRScanner: "/api/staff/qr-scanner",
+      StaffSystemLogs: "/api/staff/system-logs",
     };
     navigate(routes[section] || routes.Dashboard);
   };

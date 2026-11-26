@@ -1,8 +1,5 @@
 import { useEffect, useState } from "react";
-
-// Set VITE_API_URL in your .env file for deployment (e.g. https://your-api.com or https://your-api.com/api).
-const API_ROOT = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = API_ROOT.endsWith("/api") ? API_ROOT : `${API_ROOT}/api`;
+import { API_ROOT as API } from "../services/apiUrl.js";
 
 // Everything counts as ON until the server says otherwise. If the request fails,
 // the options stay visible, and the server still blocks anything the admin turned off.

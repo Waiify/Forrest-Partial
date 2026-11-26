@@ -8,15 +8,57 @@ import Sidebar from "../components/Adminsidebar.jsx";
 import useSpaceEditLock from "../../hooks/useSpaceEditLock.js";
 import { CAPSULES as STATIC_CAPSULES } from "../../customer/data/customerDashboardData.js";
 import { getServicePhotos } from "../../customer/data/servicePhotos.js";
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 // The server saves each space in its room's own collection, based on the room name
-const CAPSULES = `${API}/capsules`;
+const CAPSULES = `${API}/admin/capsules`;
 
 function apiHeaders(extra = {}) {
   const token = sessionStorage.getItem("token");
   return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...extra };
+}
+
+const SERVICE_LIST_CACHE_TTL_MS = 10_000;
+const serviceListCache = new Map();
+const serviceListRequests = new Map();
+
+async function fetchServiceList(url, forceRefresh = false) {
+  if (!forceRefresh) {
+    const cached = serviceListCache.get(url);
+    if (cached && Date.now() - cached.cachedAt < SERVICE_LIST_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    const pending = serviceListRequests.get(url);
+    if (pending) return pending;
+  }
+
+  const request = (async () => {
+    const response = await fetch(url, { headers: apiHeaders() });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(
+        data?.message || `Request failed (HTTP ${response.status}).`
+      );
+      error.status = response.status;
+      throw error;
+    }
+    if (!Array.isArray(data)) {
+      throw new Error("The server returned an invalid services list.");
+    }
+
+    serviceListCache.set(url, { data, cachedAt: Date.now() });
+    return data;
+  })();
+
+  serviceListRequests.set(url, request);
+  try {
+    return await request;
+  } finally {
+    if (serviceListRequests.get(url) === request) {
+      serviceListRequests.delete(url);
+    }
+  }
 }
 
 // Rooms that always show a card, in this order
@@ -381,53 +423,60 @@ export default function AdminCapsule() {
   const [newRoomName, setNewRoomName] = useState("");
 
   const active =
+    location.pathname === "/api/admin/customers" ||
+    location.pathname === "/api/users" ||
     location.pathname === "/customers"
       ? "Customers"
-      : location.pathname === "/capsule" || location.pathname === "/admincapsule"
+      : ["/api/admin/capsules", "/api/admin/capsules/rooms", "/api/capsules", "/api/capsules/rooms", "/capsule", "/admincapsule"].includes(location.pathname)
         ? "Capsule"
         : "Dashboard";
 
   function handleNavigate(section) {
-    if (section === "Customers") return navigate("/customers");
-    if (section === "Capsule") return navigate("/admincapsule");
+    if (section === "Customers") return navigate("/api/admin/customers");
+    if (section === "Capsule") return navigate("/api/admin/capsules");
     if (
       section === "User Management" ||
       section === "Staff Management" ||
       section === "Management"
     )
-      return navigate("/management");
-    if (section === "Reservation") return navigate("/reservation");
-    if (section === "Settings") return navigate("/settings");
+      return navigate("/api/admin/users");
+    if (section === "Reservation") return navigate("/api/admin/reservations");
+    if (section === "Settings") return navigate("/api/admin/settings");
     if (section === "Reports" || section === "transactions")
-      return navigate("/reports");
-    navigate("/dashboard");
+      return navigate("/api/admin/reports");
+    navigate("/api/admin/dashboard");
   }
 
   // ---------- Load data from the database ----------
   // scope=all asks the server for the spaces of every room (each in its own collection)
-  async function loadCapsules() {
+  async function loadCapsules(forceRefresh = false) {
     try {
       setLoading(true);
-      const res = await fetch(
+      const data = await fetchServiceList(
         `${CAPSULES}?archived=${activeTab === "archived"}&scope=all`,
-        { headers: apiHeaders() }
+        forceRefresh
       );
-      if (!res.ok) throw new Error("Request failed");
-      const data = await res.json();
       setCapsules(data.map(toRow));
     } catch (err) {
       console.error(err);
-      alert("Could not load services. Is the server running?");
+      if (err.status === 429) {
+        alert("The service list was refreshed too often. Please wait a minute and try again.");
+      } else {
+        const backendHint = err.status
+          ? ""
+          : " Check that the backend is running and VITE_API_URL is correct.";
+        alert(
+          `Could not load services${err.status ? ` (HTTP ${err.status})` : ""}: ${err.message || "The request failed."}${backendHint}`
+        );
+      }
     } finally {
       setLoading(false);
     }
   }
 
-  async function loadRooms() {
+  async function loadRooms(forceRefresh = false) {
     try {
-      const res = await fetch(`${CAPSULES}/rooms`, { headers: apiHeaders() });
-      if (!res.ok) throw new Error("Request failed");
-      setServerRooms(await res.json());
+      setServerRooms(await fetchServiceList(`${CAPSULES}/rooms`, forceRefresh));
     } catch (err) {
       // Not fatal: the page still shows the default rooms
       console.error(err);
@@ -436,7 +485,7 @@ export default function AdminCapsule() {
 
   // Runs on first load and every time you switch tabs
   useEffect(() => {
-    loadCapsules();
+    void loadCapsules();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
@@ -502,7 +551,7 @@ export default function AdminCapsule() {
         return false;
       }
       completeSave();
-      loadCapsules();
+      await loadCapsules(true);
       return true;
     } catch (err) {
       console.error(err);
@@ -643,12 +692,12 @@ export default function AdminCapsule() {
       }
 
       closeModal();
-      loadCapsules();
+      await loadCapsules(true);
     } catch (err) {
       console.error(err);
       if (serviceSaved) {
         closeModal();
-        await loadCapsules();
+        await loadCapsules(true);
         alert(`Service details were saved, but only ${uploadedImageCount} of ${serviceImages.length} image(s) were uploaded. You can edit the service and retry the image upload. ${err.message}`);
       } else {
         alert(err.message || "Could not reach the server.");
@@ -681,7 +730,7 @@ export default function AdminCapsule() {
 
       setRoomModalOpen(false);
       setNewRoomName("");
-      await loadRooms();
+      await loadRooms(true);
     } catch (err) {
       console.error(err);
       alert("Could not reach the server.");
@@ -1027,7 +1076,7 @@ export default function AdminCapsule() {
                       {form.images.map((img, i) => {
                         const fileId = img?.fileId || (typeof img === "string" ? img.match(/[?&]id=([a-zA-Z0-9_-]+)/)?.[1] : null);
                         const src = fileId && form.id
-                          ? `${API}/capsules/${encodeURIComponent(form.id)}/images/${encodeURIComponent(fileId)}`
+                          ? `${CAPSULES}/${encodeURIComponent(form.id)}/images/${encodeURIComponent(fileId)}`
                           : (typeof img === "string" ? img : img?.url);
                         return (
                           <div key={i} className="relative h-16 w-16 overflow-hidden rounded-lg border border-[#CFE3D9] bg-[#EAF4EE]">

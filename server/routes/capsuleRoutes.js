@@ -21,15 +21,20 @@ module.exports = function registerRoutes(app, context, controllers) {
     }
     return requireLogin(req, res, next);
   };
+  const registerCapsuleRoute = (method, suffix, ...handlers) => {
+    app[method](`/api/capsules${suffix}`, ...handlers);
+    app[method](`/api/admin/capsules${suffix}`, ...handlers);
+  };
   // Rooms (kept above the "/:id" routes)
-  app.get('/api/capsules/rooms', capsuleListReadLimit, controllers.listRooms);
-  app.post('/api/capsules/rooms', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'create'), controllers.createRoom);
+  registerCapsuleRoute('get', '/rooms', capsuleListReadLimit, controllers.listRooms);
+  registerCapsuleRoute('post', '/rooms', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'create'), controllers.createRoom);
 
-  app.get('/api/capsules/:id/images/:fileId', capsuleImageReadLimit, controllers.getCapsuleImage);
-  app.get('/api/capsules', capsuleListReadLimit, controllers.listCapsules);
-  app.post('/api/capsules', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'create'), controllers.createCapsule);
-  app.post(
-    '/api/capsules/:id/images',
+  registerCapsuleRoute('get', '/:id/images/:fileId', capsuleImageReadLimit, controllers.getCapsuleImage);
+  registerCapsuleRoute('get', '', capsuleListReadLimit, controllers.listCapsules);
+  registerCapsuleRoute('post', '', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'create'), controllers.createCapsule);
+  registerCapsuleRoute(
+    'post',
+    '/:id/images',
     requireLogin,
     requireStaffOrAdmin,
     (req, res, next) => {
@@ -51,18 +56,19 @@ module.exports = function registerRoutes(app, context, controllers) {
     express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '8mb' }),
     controllers.uploadCapsuleImage
   );
-  app.post('/api/capsules/:id/lock', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'update'), controllers.acquireSpaceLock);
-  app.post('/api/capsules/:id/lock/heartbeat', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'update'), controllers.heartbeatSpaceLock);
-  app.post(
-    '/api/capsules/:id/lock/release',
+  registerCapsuleRoute('post', '/:id/lock', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'update'), controllers.acquireSpaceLock);
+  registerCapsuleRoute('post', '/:id/lock/heartbeat', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'update'), controllers.heartbeatSpaceLock);
+  registerCapsuleRoute(
+    'post',
+    '/:id/lock/release',
     express.urlencoded({ extended: false }),
     requireBeaconLogin,
     requireStaffOrAdmin,
     requirePermission('spaces', 'update'),
     controllers.releaseSpaceLock
   );
-  app.post('/api/capsules/:id/lock/force-release', requireLogin, requireAdmin, controllers.forceUnlockSpace);
-  app.put('/api/capsules/:id', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'update'), controllers.updateCapsule);
-  app.patch('/api/capsules/:id/archive', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'delete'), controllers.archiveCapsule);
-  app.patch('/api/capsules/:id/restore', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'delete'), controllers.restoreCapsule);
+  registerCapsuleRoute('post', '/:id/lock/force-release', requireLogin, requireAdmin, controllers.forceUnlockSpace);
+  registerCapsuleRoute('put', '/:id', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'update'), controllers.updateCapsule);
+  registerCapsuleRoute('patch', '/:id/archive', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'delete'), controllers.archiveCapsule);
+  registerCapsuleRoute('patch', '/:id/restore', requireLogin, requireStaffOrAdmin, requirePermission('spaces', 'delete'), controllers.restoreCapsule);
 };

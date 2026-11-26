@@ -1,7 +1,5 @@
 import { CAPSULES as STATIC_CAPSULES } from "./customerDashboardData.js";
-
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 function sortPhotoModules(modules) {
   return Object.entries(modules)

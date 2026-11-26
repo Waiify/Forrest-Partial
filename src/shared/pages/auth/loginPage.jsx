@@ -5,13 +5,11 @@ import ReCAPTCHA from "react-google-recaptcha";
 import { Eye, EyeOff, Mail, Lock, KeyRound } from "lucide-react";
 
 import { getFirebaseAuth, googleProvider } from "../../../services/firebase.js";
+import { authApiUrl } from "../../../services/authApi.js";
 import useSettings from "../../../hooks/useSettings2.js";
 import pageBackground from "../../../assets/page_background.jpeg"; // usba kung .jpg ang tinuod nimong file
 import logo from "../../../assets/logo.jpg";
 import googleImage from "../../../assets/G-logo.png";
-
-// Address sa backend server
-const API_URL = "http://localhost:5000";
 
 // Asa i-redirect ang user base sa role.
 // USBA ang mga path ngadto sa tinuod nimong routes sa main.jsx.
@@ -55,7 +53,7 @@ export default function Login() {
       return { ok: false, message: "Please complete the CAPTCHA." };
     }
     try {
-      const res = await fetch(`${API_URL}/verify-captcha`, {
+      const res = await fetch(authApiUrl("verify-captcha"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: captchaToken }),
@@ -119,7 +117,7 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const res = await fetch(`${API_URL}/api/auth/login`, {
+      const res = await fetch(authApiUrl("login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim(), password, adminCode }),
@@ -157,7 +155,7 @@ export default function Login() {
       const result = await signInWithPopup(await getFirebaseAuth(), googleProvider);
       const idToken = await result.user.getIdToken();
 
-      const res = await fetch(`${API_URL}/api/auth/google-sync`, {
+      const res = await fetch(authApiUrl("google-sync"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idToken }),
@@ -282,7 +280,7 @@ export default function Login() {
                 {/* Hidden when email is off, because reset codes are sent by email */}
                 {settings.emailEnabled && (
                   <div className="flex justify-end">
-                    <Link to="/reset-password" className="text-xs font-medium text-[#003F22] hover:underline">
+                    <Link to="/api/auth/forgot-password" className="text-xs font-medium text-[#003F22] hover:underline">
                       Forgot Password?
                     </Link>
                   </div>
@@ -352,7 +350,7 @@ export default function Login() {
                 No account yet?{" "}
                 <button
                   type="button"
-                  onClick={() => navigate("/signup")}
+                  onClick={() => navigate("/api/auth/signup")}
                   className="font-semibold text-[#003F22] hover:underline"
                 >
                   Sign up

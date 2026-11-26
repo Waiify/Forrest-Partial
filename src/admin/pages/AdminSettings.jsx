@@ -6,11 +6,8 @@ import ReCAPTCHA from "react-google-recaptcha";
 import Header from "../components/AdminHeader.jsx";
 import Sidebar from "../components/Adminsidebar.jsx";
 import Swal from "sweetalert2";
-
-// Strip a trailing slash and make sure the URL ends in /api
-// (set VITE_API_URL in your .env for deployment, e.g. https://your-api.com or https://your-api.com/api)
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
+import { API_ROOT as API } from "../../services/apiUrl.js";
+const ADMIN_API = `${API}/admin`;
 
 /* -------------------------------------------------------------------------- */
 /* Logos (inline SVG so they never break and need no network or extra files)   */
@@ -356,7 +353,7 @@ async function confirmDialog({
 // Fetches one secret (email password or reCAPTCHA secret) only when the admin presses "Show".
 async function fetchSecret(field) {
   const data = await readResponse(
-    await request(`${API}/settings/credentials/reveal?field=${field}`, { headers: authHeaders() })
+    await request(`${ADMIN_API}/settings/credentials/reveal?field=${field}`, { headers: authHeaders() })
   );
   return data.value || "";
 }
@@ -910,19 +907,19 @@ export default function AdminSettings() {
   }
 
   function handleNavigate(section) {
-    if (section === "Customers") return navigate("/customers");
-    if (section === "Capsule") return navigate("/capsule");
-    if (section === "Reservation") return navigate("/reservation");
-    if (section === "Settings") return navigate("/settings");
-    if (section === "Reports" || section === "transactions") return navigate("/reports");
-    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/management");
-    return navigate("/dashboard");
+    if (section === "Customers") return navigate("/api/admin/customers");
+    if (section === "Capsule") return navigate("/api/admin/capsules");
+    if (section === "Reservation") return navigate("/api/admin/reservations");
+    if (section === "Settings") return navigate("/api/admin/settings");
+    if (section === "Reports" || section === "transactions") return navigate("/api/admin/reports");
+    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/api/admin/users");
+    return navigate("/api/admin/dashboard");
   }
 
   const loadUnlockRecipients = useCallback(async () => {
     try {
       const data = await readResponse(
-        await request(`${API}/settings/unlock/recipients`, { headers: loginHeaders() })
+        await request(`${ADMIN_API}/settings/unlock/recipients`, { headers: loginHeaders() })
       );
       setUnlockRecipients(data.recipients || []);
       setSelectedRecipient(data.recipients?.[0]?.id || "");
@@ -979,7 +976,7 @@ export default function AdminSettings() {
 
       try {
         const data = await readResponse(
-          await request(`${API}/settings/unlock/status`, {
+          await request(`${ADMIN_API}/settings/unlock/status`, {
             headers: { ...loginHeaders(), "x-settings-unlock-token": token },
           })
         );
@@ -1016,7 +1013,7 @@ export default function AdminSettings() {
         expirationHandled = true;
         const token = sessionStorage.getItem("settingsUnlockToken");
         if (token) {
-          request(`${API}/settings/unlock/lock`, {
+          request(`${ADMIN_API}/settings/unlock/lock`, {
             method: "POST",
             headers: { ...loginHeaders(), "x-settings-unlock-token": token },
           }).catch((err) => console.error("Could not audit expired Settings session:", err));
@@ -1049,7 +1046,7 @@ export default function AdminSettings() {
     setUnlockBusy(true);
     try {
       await readResponse(
-        await request(`${API}/settings/unlock/otp/send`, {
+        await request(`${ADMIN_API}/settings/unlock/otp/send`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...loginHeaders() },
           body: JSON.stringify({ recipientId: selectedRecipient }),
@@ -1071,7 +1068,7 @@ export default function AdminSettings() {
     setUnlockBusy(true);
     try {
       const data = await readResponse(
-        await request(`${API}/settings/unlock/otp/verify`, {
+        await request(`${ADMIN_API}/settings/unlock/otp/verify`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...loginHeaders() },
           body: JSON.stringify({ code: otpCode }),
@@ -1093,7 +1090,7 @@ export default function AdminSettings() {
     setUnlockBusy(true);
     try {
       const data = await readResponse(
-        await request(`${API}/settings/unlock/complete`, {
+        await request(`${ADMIN_API}/settings/unlock/complete`, {
           method: "POST",
           headers: { "Content-Type": "application/json", ...loginHeaders() },
           body: JSON.stringify({ otpProof, adminCode: unlockAdminCode }),
@@ -1116,7 +1113,7 @@ export default function AdminSettings() {
     if (token) {
       try {
         await readResponse(
-          await request(`${API}/settings/unlock/lock`, {
+          await request(`${ADMIN_API}/settings/unlock/lock`, {
             method: "POST",
             headers: { ...loginHeaders(), "x-settings-unlock-token": token },
           })
@@ -1134,7 +1131,7 @@ export default function AdminSettings() {
     setLoading(true);
     setError("");
     try {
-      setSettings(await readResponse(await request(`${API}/settings`, { headers: authHeaders() })));
+      setSettings(await readResponse(await request(`${ADMIN_API}/settings`, { headers: authHeaders() })));
     } catch (err) {
       setError(err.message || "Could not load settings.");
     } finally {
@@ -1158,7 +1155,7 @@ export default function AdminSettings() {
       return undefined;
     }
     let current = true;
-    request(`${API}/settings/credentials`, { headers: authHeaders() })
+    request(`${ADMIN_API}/settings/credentials`, { headers: authHeaders() })
       .then(readResponse)
       .then((data) => {
         if (!current) return;
@@ -1195,7 +1192,7 @@ export default function AdminSettings() {
     setSavingKey(item.key);
     try {
       const updated = await readResponse(
-        await request(`${API}/settings`, {
+        await request(`${ADMIN_API}/settings`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({ [item.key]: next }),
@@ -1247,7 +1244,7 @@ export default function AdminSettings() {
     setCredBusy(true);
     try {
       const data = await readResponse(
-        await request(`${API}/settings/credentials/source`, {
+        await request(`${ADMIN_API}/settings/credentials/source`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({ target: "email", source }),
@@ -1290,7 +1287,7 @@ export default function AdminSettings() {
     setCaptchaBusy(true);
     try {
       const data = await readResponse(
-        await request(`${API}/settings/credentials/source`, {
+        await request(`${ADMIN_API}/settings/credentials/source`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({ target: "recaptcha", source }),
@@ -1333,7 +1330,7 @@ export default function AdminSettings() {
     setApiKeyBusy(target);
     try {
       const data = await readResponse(
-        await request(`${API}/settings/credentials/source`, {
+        await request(`${ADMIN_API}/settings/credentials/source`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({ target, source }),
@@ -1383,7 +1380,7 @@ export default function AdminSettings() {
     setApiKeyBusy("googleDrive");
     try {
       const data = await readResponse(
-        await request(`${API}/settings/credentials/source`, {
+        await request(`${ADMIN_API}/settings/credentials/source`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...authHeaders() },
           body: JSON.stringify({ target: "googleDrive", source }),
@@ -1420,7 +1417,7 @@ export default function AdminSettings() {
     setApiKeyMessages((messages) => ({ ...messages, googleDrive: null }));
     try {
       const data = await readResponse(
-        await request(`${API}/settings/credentials/reveal?field=googleDrive&source=${source}`, {
+        await request(`${ADMIN_API}/settings/credentials/reveal?field=googleDrive&source=${source}`, {
           headers: authHeaders(),
         })
       );
@@ -1455,7 +1452,7 @@ export default function AdminSettings() {
         if (emailChanged) body.CUSTOM_EMAIL_USER = creds.user.trim();
         if (passChanged) body.CUSTOM_EMAIL_PASS = pass;
         const data = await readResponse(
-          await request(`${API}/settings/credentials`, {
+          await request(`${ADMIN_API}/settings/credentials`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", ...authHeaders() },
             body: JSON.stringify(body),
@@ -1466,7 +1463,7 @@ export default function AdminSettings() {
         notifySuccess("Email credentials saved");
       } else if (modal.kind === "captcha") {
         const data = await readResponse(
-          await request(`${API}/settings/credentials`, {
+          await request(`${ADMIN_API}/settings/credentials`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", ...authHeaders() },
             body: JSON.stringify({
@@ -1502,7 +1499,7 @@ export default function AdminSettings() {
               [isGoogleAuth ? "FIREBASE_CUSTOM_API_KEY" : "GOOGLE_MAPS_CUSTOM_API_KEY"]: keyValue,
             };
         const data = await readResponse(
-          await request(`${API}/settings/credentials`, {
+          await request(`${ADMIN_API}/settings/credentials`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", ...authHeaders() },
             body: JSON.stringify(body),
@@ -2154,7 +2151,7 @@ export default function AdminSettings() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DCEBE3] px-6 py-4">
                 <button
                   type="button"
-                  onClick={() => navigate("/dashboard")}
+                  onClick={() => navigate("/api/admin/dashboard")}
                   disabled={unlockBusy}
                   className="rounded-lg px-3 py-2 text-sm font-medium text-[#5F7F70] hover:bg-[#F3F9F5]"
                 >

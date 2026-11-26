@@ -19,14 +19,15 @@ module.exports = function registerRoutes(app, context, controllers) {
     return requireAdmin(req, res, next);
   };
   const customerListReadLimit = createUserReadRateLimit({ limit: 30 });
-  app.get(
-    '/api/users',
+  const listCustomerRoutes = [
     requireLogin,
     requireStaffOrAdmin,
     requireStaffPermission('customers', 'view'),
     customerListReadLimit,
     controllers.listCustomers
-  );
+  ];
+  app.get('/api/admin/customers', ...listCustomerRoutes);
+  app.get('/api/users', ...listCustomerRoutes);
   app.put('/api/users/:id', requireLogin, controllers.updateCustomer);
   app.get('/api/staff', requireAdmin, controllers.listStaff);
   app.post('/api/staff', requireAdmin, controllers.createStaff);

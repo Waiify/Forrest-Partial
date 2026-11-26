@@ -5,10 +5,7 @@ import Swal from "sweetalert2";
 
 import StaffHeader from "../components/StaffHeader.jsx";
 import StaffSidebar from "../components/StaffSidebar.jsx";
-
-
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
+import { API_ROOT as API } from "../../services/apiUrl.js";
 const POLL_INTERVAL_MS = 5000;
 const BOOKABLE_STATUSES = new Set(["Available", "Reserved"]);
 
@@ -27,12 +24,12 @@ function historyAlert(options) {
 }
 
 const ROUTES = {
-  Dashboard: "/StaffDashboard",
-  StaffSpacesandServicesManagement: "/StaffSpacesandServicesManagement",
-  StaffSpacesandServicesAvailability: "/StaffSpacesandServicesAvailability",
-  StaffReservation: "/StaffReservation",
-  StaffReservationHistory: "/StaffReservationHistory",
-  StaffSystemLogs: "/StaffSystemLogs",
+  Dashboard: "/api/staff/dashboard",
+  StaffSpacesandServicesManagement: "/api/staff/service-management",
+  StaffSpacesandServicesAvailability: "/api/staff/service-availability",
+  StaffReservation: "/api/staff/reservations",
+  StaffReservationHistory: "/api/staff/reservation-history",
+  StaffSystemLogs: "/api/staff/system-logs",
 };
 
 const PAGE_TITLES = {

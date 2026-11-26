@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
-
-const API_ROOT = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API_URL = API_ROOT.endsWith("/api") ? API_ROOT : `${API_ROOT}/api`;
+import { API_ROOT as API_URL } from "../../services/apiUrl.js";
 
 function formatDate(value) {
   const date = new Date(value);
@@ -49,7 +47,7 @@ function getActivityDescription(item) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export default function ActivityLog({ userId, scope = "mine" }) {
+export default function ActivityLog({ userId, scope = "mine", endpointBase }) {
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState("");
@@ -76,7 +74,9 @@ export default function ActivityLog({ userId, scope = "mine" }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const endpoint = scope === "all" ? "/audit-logs" : "/audit-logs/mine";
+    const endpoint = scope === "all"
+      ? endpointBase || "/audit-logs"
+      : "/audit-logs/mine";
 
     async function loadActivity() {
       try {
@@ -118,7 +118,7 @@ export default function ActivityLog({ userId, scope = "mine" }) {
 
     loadActivity();
     return () => controller.abort();
-  }, [limit, page, reloadKey, role, scope, search, sortOrder, userId]);
+  }, [endpointBase, limit, page, reloadKey, role, scope, search, sortOrder, userId]);
 
   function refresh() {
     setItems([]);

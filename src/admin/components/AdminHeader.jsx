@@ -9,17 +9,17 @@ import { broadcastLogout } from "../../utils/sessionSync.js";
 import confirmLogout from "../../shared/components/confirmLogout.js";
 
 // USBA ang mga route ngadto sa tinuod nimong routes sa main.jsx
-const LOGIN_ROUTE = "/";
-const SETTINGS_ROUTE = "/settings";
+const LOGIN_ROUTE = "/api/auth/login";
+const SETTINGS_ROUTE = "/api/admin/settings";
 
 const ADMIN_SEARCH_ITEMS = [
-  { id: "dashboard", title: "Dashboard", description: "Overview of your workspace", path: "/dashboard", keywords: ["home", "overview"] },
-  { id: "reservation", title: "Reservation", description: "View and manage bookings", path: "/reservation", keywords: ["booking", "schedule"] },
-  { id: "capsule", title: "Services", description: "Manage services and availability", path: "/capsule", keywords: ["capsule", "space", "availability"] },
-  { id: "customers", title: "Customers", description: "Manage customer records and activity", path: "/customers", keywords: ["users", "accounts"] },
-  { id: "management", title: "User Management", description: "Manage staff and access", path: "/management", keywords: ["staff", "roles", "accounts"] },
-  { id: "reports", title: "Reports", description: "View reports and transactions", path: "/reports", keywords: ["transactions", "finance"] },
-  { id: "audit-logs", title: "Audit Logs", description: "Review system activity", path: "/audit-logs", keywords: ["activity", "logs"] },
+  { id: "dashboard", title: "Dashboard", description: "Overview of your workspace", path: "/api/admin/dashboard", keywords: ["home", "overview"] },
+  { id: "reservation", title: "Reservation", description: "View and manage bookings", path: "/api/admin/reservations", keywords: ["booking", "schedule"] },
+  { id: "capsule", title: "Services", description: "Manage services and availability", path: "/api/admin/capsules", keywords: ["capsule", "space", "availability"] },
+  { id: "customers", title: "Customers", description: "Manage customer records and activity", path: "/api/admin/customers", keywords: ["users", "accounts"] },
+  { id: "management", title: "User Management", description: "Manage staff and access", path: "/api/admin/users", keywords: ["staff", "roles", "accounts"] },
+  { id: "reports", title: "Reports", description: "View reports and transactions", path: "/api/admin/reports", keywords: ["transactions", "finance"] },
+  { id: "audit-logs", title: "Audit Logs", description: "Review system activity", path: "/api/admin/audit-logs", keywords: ["activity", "logs"] },
   { id: "settings", title: "Settings", description: "Manage workspace settings", path: SETTINGS_ROUTE, keywords: ["preferences", "integration"] },
 ];
 const NO_ITEMS = [];

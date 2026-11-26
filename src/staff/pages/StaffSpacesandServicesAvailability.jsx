@@ -9,9 +9,7 @@ import StaffSidebar from "../components/StaffSidebar.jsx";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
 import { CAPSULES as STATIC_CAPSULES } from "../../customer/data/customerDashboardData.js";
 import { getServicePhotos } from "../../customer/data/servicePhotos.js";
-
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 function apiHeaders() {
   const token = sessionStorage.getItem("token");
@@ -19,12 +17,12 @@ function apiHeaders() {
 }
 
 const ROUTES = {
-  Dashboard: "/StaffDashboard",
-  StaffSpacesandServicesManagement: "/StaffSpacesandServicesManagement",
-  StaffSpacesandServicesAvailability: "/StaffSpacesandServicesAvailability",
-  StaffReservation: "/StaffReservation",
-  StaffReservationHistory: "/StaffReservationHistory",
-  StaffSystemLogs: "/StaffSystemLogs",
+  Dashboard: "/api/staff/dashboard",
+  StaffSpacesandServicesManagement: "/api/staff/service-management",
+  StaffSpacesandServicesAvailability: "/api/staff/service-availability",
+  StaffReservation: "/api/staff/reservations",
+  StaffReservationHistory: "/api/staff/reservation-history",
+  StaffSystemLogs: "/api/staff/system-logs",
 };
 const PAGE_TITLES = {
   Dashboard: "Dashboard",

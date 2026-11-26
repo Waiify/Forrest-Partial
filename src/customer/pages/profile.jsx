@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiUrl } from "../../services/apiUrl.js";
 import {
   User,
   Mail,
@@ -66,7 +67,7 @@ export default function Profile({ user }) {
       setIsSaving(true);
 
       const response = await fetch(
-        `http://localhost:5000/api/users/${userId}`,
+        apiUrl(`users/${encodeURIComponent(userId)}`),
         {
           method: "PUT",
           headers: {

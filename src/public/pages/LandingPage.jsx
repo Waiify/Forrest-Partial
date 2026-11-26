@@ -85,8 +85,8 @@ function Navbar() {
           {links.map(([label, href]) => (
             <li key={href}><a href={href} className="font-medium hover:text-fern">{label}</a></li>
           ))}
-          <li><Link to="/login" className="font-medium hover:text-fern">Log in</Link></li>
-          <li><Link to="/signup" className={btnPrimary + " !py-2"}>Sign up</Link></li>
+          <li><Link to="/api/auth/login" className="font-medium hover:text-fern">Log in</Link></li>
+          <li><Link to="/api/auth/signup" className={btnPrimary + " !py-2"}>Sign up</Link></li>
         </ul>
         <button
           className="rounded-lg p-2 md:hidden"
@@ -106,8 +106,8 @@ function Navbar() {
               <a href={href} onClick={() => setOpen(false)} className="block py-2 font-medium">{label}</a>
             </li>
           ))}
-          <li><Link to="/login" onClick={() => setOpen(false)} className="block py-2 font-medium">Log in</Link></li>
-          <li><Link to="/signup" onClick={() => setOpen(false)} className={btnPrimary + " mt-2 w-full"}>Sign up</Link></li>
+          <li><Link to="/api/auth/login" onClick={() => setOpen(false)} className="block py-2 font-medium">Log in</Link></li>
+          <li><Link to="/api/auth/signup" onClick={() => setOpen(false)} className={btnPrimary + " mt-2 w-full"}>Sign up</Link></li>
         </ul>
       )}
     </header>
@@ -129,7 +129,7 @@ function Hero({ mapsEnabled, settingsLoaded }) {
             so your focused session is never interrupted.
           </p>
           <div className="mt-10 flex flex-wrap gap-4">
-            <Link to="/signup" className={btnLight}>Create an account</Link>
+            <Link to="/api/auth/signup" className={btnLight}>Create an account</Link>
             <a href="#how" className={btnOutline}>See how it works</a>
             {settingsLoaded && mapsEnabled && (
               <a href={directionsUrl} target="_blank" rel="noreferrer" className={btnOutline}>Get directions</a>
@@ -213,7 +213,7 @@ function Rates() {
             ₱60<span className="ml-2 text-xl font-medium text-sage">/ hour</span>
           </p>
           <p className="mt-4 text-sage">Flexible hourly access to a private capsule.</p>
-          <Link to="/signup" className={btnLight + " mt-8"}>Reserve a capsule</Link>
+          <Link to="/api/auth/signup" className={btnLight + " mt-8"}>Reserve a capsule</Link>
         </div>
         <ul className="p-10 md:p-12">
           {rateIncludes.map((item) => (

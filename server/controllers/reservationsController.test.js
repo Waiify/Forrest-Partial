@@ -123,3 +123,99 @@ test('reservation edit saves only for the lock owner and clears the lock atomica
   assert.equal(rejected.body.code, 'EDIT_LOCK_CONFLICT');
   assert.equal(rejected.body.message, 'Your changes could not be saved. Please try again.');
 });
+
+test('reservation listing applies safe filters and sorting while retaining array responses', async () => {
+  let filterUsed;
+  let sortUsed;
+  const record = { _id: 'reservation-1', guestName: 'Ada', status: 'Confirmed' };
+  const Reservation = {
+    find(filter) {
+      filterUsed = filter;
+      return {
+        sort(sort) {
+          sortUsed = sort;
+          return this;
+        },
+        lean: async () => [record],
+      };
+    },
+  };
+  const controller = createReservationsController({
+    Reservation,
+    User: {},
+    audit: async () => {},
+    createReservationQrToken: () => ({ token: 'token', hash: 'hash' }),
+    crypto: {},
+    getSettings: async () => ({}),
+    mongoose: {},
+    recordPaymentChange: async () => {},
+  });
+  const res = response();
+
+  await controller.listReservations({
+    authUser: { _id: 'admin-1', role: 'admin' },
+    query: {
+      search: 'Ada+',
+      status: 'Confirmed',
+      payment_status: 'Unpaid',
+      capsule_id: ['S-1', 'S-2'],
+      start_after: '2026-01-01T00:00:00.000Z',
+      start_before: '2026-02-01T00:00:00.000Z',
+      sort: '-created_at',
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, [record]);
+  assert.deepEqual(sortUsed, { createdAt: -1 });
+  assert.equal(filterUsed.status, 'Confirmed');
+  assert.deepEqual(filterUsed.capsuleId, { $in: ['S-1', 'S-2'] });
+  assert.deepEqual(filterUsed.startAt, {
+    $gte: new Date('2026-01-01T00:00:00.000Z'),
+    $lt: new Date('2026-02-01T00:00:00.000Z'),
+  });
+  assert.equal(filterUsed.$and[0].$or[0].guestName.source, 'Ada\\+');
+  assert.deepEqual(filterUsed.$and[1].$or[1], { paymentStatus: { $exists: false } });
+});
+
+test('reservation listing paginates results and preserves customer ownership scope', async () => {
+  let filterUsed;
+  let skipUsed;
+  let limitUsed;
+  const Reservation = {
+    find(filter) {
+      filterUsed = filter;
+      return {
+        sort() { return this; },
+        skip(value) { skipUsed = value; return this; },
+        limit(value) { limitUsed = value; return this; },
+        lean: async () => [{ _id: 'reservation-1' }],
+      };
+    },
+    countDocuments: async () => 21,
+  };
+  const controller = createReservationsController({
+    Reservation,
+    User: {},
+    audit: async () => {},
+    createReservationQrToken: () => ({ token: 'token', hash: 'hash' }),
+    crypto: {},
+    getSettings: async () => ({}),
+    mongoose: {},
+    recordPaymentChange: async () => {},
+  });
+  const res = response();
+
+  await controller.listReservations({
+    authUser: { _id: 'customer-1', role: 'customer' },
+    query: { page: '2', limit: '10', sort: 'start_at' },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.total, 21);
+  assert.equal(res.body.pages, 3);
+  assert.equal(res.body.page, 2);
+  assert.deepEqual(filterUsed, { customerId: 'customer-1' });
+  assert.equal(skipUsed, 10);
+  assert.equal(limitUsed, 10);
+});

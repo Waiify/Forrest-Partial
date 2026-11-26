@@ -53,6 +53,10 @@ module.exports = function registerGoogleDrive(app, {
     || mongoose.model('GoogleDriveConnection', connectionSchema);
   const DriveOAuthState = mongoose.models.GoogleDriveOAuthState
     || mongoose.model('GoogleDriveOAuthState', oauthStateSchema);
+  const registerAdminDriveRoute = (suffix, ...handlers) => {
+    app.get(`/api/drive${suffix}`, ...handlers);
+    app.get(`/api/admin/drive${suffix}`, ...handlers);
+  };
 
   function readCredentialSet(prefix) {
     return Object.fromEntries(
@@ -486,7 +490,7 @@ module.exports = function registerGoogleDrive(app, {
     return { buffer: Buffer.from(await response.arrayBuffer()), mimeType };
   }
 
-  app.get('/api/drive/status', requireLogin, requirePermission('reports', 'export'), async (req, res) => {
+  registerAdminDriveRoute('/status', requireLogin, requirePermission('reports', 'export'), async (req, res) => {
     try {
       const enabled = (await getSettings()).googleDriveEnabled !== false;
       let configuration;
@@ -521,7 +525,7 @@ module.exports = function registerGoogleDrive(app, {
     }
   });
 
-  app.get('/api/drive/authorize', requireLogin, requirePermission('reports', 'export'), async (req, res) => {
+  registerAdminDriveRoute('/authorize', requireLogin, requirePermission('reports', 'export'), async (req, res) => {
     try {
       if (req.authUser.role !== 'admin') {
         return res.status(403).json({ message: 'Only an admin can connect the Forrest Google Drive account.' });
@@ -588,7 +592,7 @@ module.exports = function registerGoogleDrive(app, {
       }
 
       await saveTokens(tokens, email);
-      const reportsUrl = new URL('/reports', process.env.FRONTEND_URL || 'http://localhost:5173');
+      const reportsUrl = new URL('/api/admin/reports', process.env.FRONTEND_URL || 'http://localhost:5173');
       reportsUrl.searchParams.set('drive', 'connected');
       res.redirect(reportsUrl.toString());
     } catch (err) {

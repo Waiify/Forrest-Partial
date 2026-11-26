@@ -9,7 +9,7 @@ import { broadcastLogout } from "../../utils/sessionSync.js";
 import confirmLogout from "../../shared/components/confirmLogout.js";
 
 // USBA kung lahi ang route sa imong Login page sa main.jsx
-const LOGIN_ROUTE = "/";
+const LOGIN_ROUTE = "/api/auth/login";
 const PROFILE_ROUTE = "/staff-profile"; // USBA ngadto sa tinuod nimong staff profile route
 const SETTINGS_ROUTE = "/staff-settings"; // USBA ngadto sa tinuod nimong staff settings route
 
@@ -17,12 +17,12 @@ const SETTINGS_ROUTE = "/staff-settings"; // USBA ngadto sa tinuod nimong staff 
 // (ang mga page nga naay query/setQuery mo-filter sa ilang sulod imbes nga mo-jump).
 // Item shape: { id, title, description?, path?, keywords?: string[], onSelect?: (item) => void }
 const DEFAULT_SEARCH_ITEMS = [
-  { id: "dashboard", title: "Dashboard", description: "Overview of your workspace", path: "/StaffDashboard", keywords: ["home", "overview"] },
-  { id: "management", title: "Spaces and Services Management", description: "Add, edit and archive services", path: "/StaffSpacesandServicesManagement", keywords: ["service", "room", "space", "add", "edit"] },
-  { id: "availability", title: "Spaces and Services Availability", description: "Live status of every service", path: "/StaffSpacesandServicesAvailability", keywords: ["service", "room", "status", "available"] },
-  { id: "reservation", title: "Reservation", description: "View and manage bookings", path: "/StaffReservation", keywords: ["booking", "schedule"] },
-  { id: "history", title: "Reservation History", description: "Completed, cancelled and past bookings", path: "/StaffReservationHistory", keywords: ["past", "completed", "cancelled"] },
-  { id: "logs", title: "System Logs", description: "Recent system activity", path: "/StaffSystemLogs", keywords: ["activity", "audit"] },
+  { id: "dashboard", title: "Dashboard", description: "Overview of your workspace", path: "/api/staff/dashboard", keywords: ["home", "overview"] },
+  { id: "management", title: "Spaces and Services Management", description: "Add, edit and archive services", path: "/api/staff/service-management", keywords: ["service", "room", "space", "add", "edit"] },
+  { id: "availability", title: "Spaces and Services Availability", description: "Live status of every service", path: "/api/staff/service-availability", keywords: ["service", "room", "status", "available"] },
+  { id: "reservation", title: "Reservation", description: "View and manage bookings", path: "/api/staff/reservations", keywords: ["booking", "schedule"] },
+  { id: "history", title: "Reservation History", description: "Completed, cancelled and past bookings", path: "/api/staff/reservation-history", keywords: ["past", "completed", "cancelled"] },
+  { id: "logs", title: "System Logs", description: "Recent system activity", path: "/api/staff/system-logs", keywords: ["activity", "audit"] },
   { id: "profile", title: "Profile", description: "Your account details", path: PROFILE_ROUTE, keywords: ["account", "me"] },
   { id: "settings", title: "Settings", description: "Preferences and security", path: SETTINGS_ROUTE, keywords: ["preferences", "password"] },
 ];

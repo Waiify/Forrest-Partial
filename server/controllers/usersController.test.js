@@ -133,3 +133,110 @@ test('managed account changes require and consume the current user edit lock', a
   assert.equal(rejected.body.code, 'EDIT_LOCK_CONFLICT');
   assert.equal(rejected.body.message, 'Your changes could not be saved. Please try again.');
 });
+
+test('managed user listing filters, sorts, and paginates on the server', async () => {
+  let filterUsed;
+  let optionsUsed = {};
+  const record = { _id: 'user-1', firstName: 'Ada', lastName: 'Lovelace', role: 'staff' };
+  const User = {
+    find(filter) {
+      filterUsed = filter;
+      const query = {
+        select() { return this; },
+        sort(sort) { optionsUsed.sort = sort; return this; },
+        skip(skip) { optionsUsed.skip = skip; return this; },
+        limit(limit) { optionsUsed.limit = limit; return this; },
+        then(resolve, reject) { return Promise.resolve([record]).then(resolve, reject); },
+      };
+      return query;
+    },
+    countDocuments: async (filter) => {
+      if (filter.role === 'staff' && filter.status === 'active' && filter.$and) return 21;
+      if (filter.role === 'staff') return 40;
+      if (filter.status === 'active') return 60;
+      if (filter.status === 'disabled') return 5;
+      if (filter.role === 'customer') return 70;
+      if (filter.role === 'admin') return 4;
+      if (filter.role === 'staff') return 40;
+      if (filter.role === 'admin' && filter.status === 'active') return 3;
+      return 100;
+    },
+  };
+  const controller = createUsersController({
+    User,
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: (permissions) => permissions,
+    toManagedUser: (user) => user,
+    toStaff: (user) => user,
+    checkAdminCode: async () => null,
+  });
+  const res = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+
+  await controller.listManagedUsers({
+    query: {
+      search: 'Ada+',
+      role: 'staff',
+      status: 'active',
+      sort: '-name',
+      page: '2',
+      limit: '10',
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.items[0], record);
+  assert.equal(res.body.total, 21);
+  assert.equal(res.body.page, 2);
+  assert.equal(res.body.pages, 3);
+  assert.deepEqual(optionsUsed, {
+    sort: { firstName: -1, lastName: -1 },
+    skip: 10,
+    limit: 10,
+  });
+  assert.equal(filterUsed.role, 'staff');
+  assert.equal(filterUsed.status, 'active');
+  assert.equal(filterUsed.$and[0].$or[0].firstName.source, 'Ada\\+');
+});
+
+test('managed user listing rejects unsupported filters and sort fields', async () => {
+  const controller = createUsersController({
+    User: {},
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: (permissions) => permissions,
+    toManagedUser: (user) => user,
+    toStaff: (user) => user,
+    checkAdminCode: async () => null,
+  });
+  const res = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+
+  await controller.listManagedUsers({ query: { role: 'owner' } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /role must be/);
+
+  res.statusCode = 200;
+  await controller.listManagedUsers({ query: { sort: 'password' } }, res);
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /sort must be one of/);
+});

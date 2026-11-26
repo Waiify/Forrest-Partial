@@ -5,18 +5,16 @@ import { CalendarCheck, BedSingle, DoorOpen, Banknote } from "lucide-react";
 import StaffHeader from "../components/StaffHeader.jsx";
 import StaffSidebar from "../components/StaffSidebar.jsx";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
-
-// Address sa backend server
-const API = "http://localhost:5000/api";
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 // Same routes and titles as the other staff pages
 const ROUTES = {
-  Dashboard: "/StaffDashboard",
-  StaffSpacesandServicesManagement: "/StaffSpacesandServicesManagement",
-  StaffSpacesandServicesAvailability: "/StaffSpacesandServicesAvailability",
-  StaffReservation: "/StaffReservation",
-  StaffReservationHistory: "/StaffReservationHistory",
-  StaffSystemLogs: "/StaffSystemLogs",
+  Dashboard: "/api/staff/dashboard",
+  StaffSpacesandServicesManagement: "/api/staff/service-management",
+  StaffSpacesandServicesAvailability: "/api/staff/service-availability",
+  StaffReservation: "/api/staff/reservations",
+  StaffReservationHistory: "/api/staff/reservation-history",
+  StaffSystemLogs: "/api/staff/system-logs",
 };
 
 const PAGE_TITLES = {

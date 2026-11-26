@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EDIT_LOCK_CONFLICT_CODE, getEditLockConflictMessage } from "../utils/editLockMessages.js";
+import { apiUrl } from "../services/apiUrl.js";
 
-const API = "http://localhost:5000/api/capsules";
+const API = apiUrl("capsules");
 const HEARTBEAT_INTERVAL = 60_000;
 
 export default function useSpaceEditLock() {

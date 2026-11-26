@@ -4,10 +4,9 @@ import { CalendarCheck, BedSingle, DoorOpen, Banknote } from "lucide-react";
 
 import Header from "../components/AdminHeader.jsx";
 import Sidebar from "../components/Adminsidebar.jsx";
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 // Address sa backend server
-// Set VITE_API_URL in your .env file for deployment (e.g. https://your-api.com/api).
-const API = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 // How many bookings the "Recent reservations" table shows
 const RECENT_LIMIT = 5;
@@ -299,20 +298,22 @@ export default function Dashboard() {
   const [reservationsError, setReservationsError] = useState(false);
 
   const active =
+    location.pathname === "/api/admin/customers" ||
+    location.pathname === "/api/users" ||
     location.pathname === "/customers"
       ? "Customers"
-      : location.pathname === "/capsule" || location.pathname === "/capsules"
+      : ["/api/admin/capsules", "/api/admin/capsules/rooms", "/api/capsules", "/api/capsules/rooms", "/capsule", "/capsules"].includes(location.pathname)
         ? "Capsule"
         : "Dashboard";
 
   function handleNavigate(section) {
-    if (section === "Customers") return navigate("/customers");
-    if (section === "Settings") return navigate("/settings");
-    if (section === "Capsule") return navigate("/capsule");
-    if (section === "Reservation") return navigate("/reservation");
-    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/management");
-    if (section === "Reports" || section === "transactions") return navigate("/reports");
-    navigate("/dashboard");
+    if (section === "Customers") return navigate("/api/admin/customers");
+    if (section === "Settings") return navigate("/api/admin/settings");
+    if (section === "Capsule") return navigate("/api/admin/capsules");
+    if (section === "Reservation") return navigate("/api/admin/reservations");
+    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/api/admin/users");
+    if (section === "Reports" || section === "transactions") return navigate("/api/admin/reports");
+    navigate("/api/admin/dashboard");
   }
 
   // Mo-load pag-abli sa page, unya mo-refresh matag 5 segundos
@@ -321,8 +322,8 @@ export default function Dashboard() {
     let current = true;
     const loadData = () => {
       Promise.allSettled([
-        getJson(`${API}/capsules?archived=false`),
-        getJson(`${API}/reservations`),
+        getJson(`${API}/admin/capsules?archived=false`),
+        getJson(`${API}/admin/reservations`),
       ]).then(([capsulesResult, reservationsResult]) => {
         if (!current) return;
 
@@ -406,7 +407,7 @@ export default function Dashboard() {
             capsuleNames={capsuleNames}
             loading={reservationsLoading}
             error={reservationsError}
-            onViewAll={() => navigate("/reservation")}
+            onViewAll={() => navigate("/api/admin/reservations")}
           />
 
           <CapsuleStatus rooms={rooms} loading={loading} />

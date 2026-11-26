@@ -40,7 +40,12 @@ try {
 const TYPES = ['Payment', 'Refund', 'Void'];
 const METHODS = ['Cash', 'GCash', 'Card', 'Bank Transfer', 'Other'];
 const MAX_EXPORT_ROWS = 5000;
-const API_PREFIXES = ['/api/reports', '/api/transactions'];
+const API_PREFIXES = [
+  '/api/reports',
+  '/api/transactions',
+  '/api/admin/reports',
+  '/api/admin/transactions',
+];
 
 module.exports = function registerTransactions(app, {
   mongoose,

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EDIT_LOCK_CONFLICT_CODE, getEditLockConflictMessage } from "../utils/editLockMessages.js";
+import { API_ROOT as API } from "../services/apiUrl.js";
 
 export { EDIT_LOCK_CONFLICT_CODE, getEditLockConflictMessage } from "../utils/editLockMessages.js";
 
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 const HEARTBEAT_INTERVAL = 60_000;
 
 function authHeaders() {

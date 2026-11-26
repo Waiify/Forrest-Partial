@@ -5,6 +5,10 @@ const createUserReadRateLimit = require('../middleware/userReadRateLimit');
 
 module.exports = function registerAuditLog(app, { mongoose, User, requireAuditAccess, findTokenUser }) {
   const auditReadLimit = createUserReadRateLimit({ limit: 30 });
+  const registerAdminAuditRoute = (...handlers) => {
+    app.get('/api/audit-logs', ...handlers);
+    app.get('/api/admin/audit-logs', ...handlers);
+  };
   const schema = new mongoose.Schema(
     {
       userId:      { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true }, // whose log this is
@@ -229,7 +233,7 @@ module.exports = function registerAuditLog(app, { mongoose, User, requireAuditAc
 
   // GET: all activity, including the admin's own (admin or explicitly authorized staff)
   // Optional filters: &userId=<id>  or  &role=customer|staff|admin
-  app.get('/api/audit-logs', requireAuditAccess, auditReadLimit, async (req, res) => {
+  registerAdminAuditRoute(requireAuditAccess, auditReadLimit, async (req, res) => {
     try {
       const base = {};
       if (validId(req.query.userId)) {

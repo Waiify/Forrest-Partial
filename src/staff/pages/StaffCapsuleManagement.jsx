@@ -5,16 +5,15 @@ import { ChevronDown, Plus, X, Archive, RotateCcw } from "lucide-react";
 
 import StaffHeader from "../components/StaffHeader.jsx";
 import StaffSidebar from "../components/StaffSidebar.jsx";
-
-const API = "http://localhost:5000/api";
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
 const ROUTES = {
-  Dashboard: "/StaffDashboard",
-  CapsuleManagement: "/StaffCapsuleManagement",
-  CapsuleAvailability: "/StaffCapsuleAvailability",
-  Reservation: "/Reservation",
-  ReservationHistory: "/ReservationHistory",
-  SystemLogs: "/SystemLogs",
+  Dashboard: "/api/staff/dashboard",
+  CapsuleManagement: "/api/staff/service-management",
+  CapsuleAvailability: "/api/staff/service-availability",
+  Reservation: "/api/staff/reservations",
+  ReservationHistory: "/api/staff/reservation-history",
+  SystemLogs: "/api/staff/system-logs",
 };
 
 const PAGE_TITLES = {

@@ -21,9 +21,8 @@ import Header from "../components/AdminHeader.jsx";
 import Sidebar from "../components/Adminsidebar.jsx";
 import useRecordEditLock from "../../hooks/useRecordEditLock.js";
 import Swal from "sweetalert2";
+import { API_ROOT as API } from "../../services/apiUrl.js";
 
-const RAW_API = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
-const API = RAW_API.endsWith("/api") ? RAW_API : `${RAW_API}/api`;
 const STATUSES = ["Pending", "Confirmed", "Checked in", "Completed", "Cancelled"];
 const BOOKABLE_CAPSULE_STATUSES = ["Available", "Reserved"];
 const OVERDUE_STATUSES = ["Checked in", "Completed"];
@@ -88,13 +87,13 @@ function apiFetch(url, options = {}) {
 }
 
 async function fetchCapsules() {
-  return apiFetch(`${API}/capsules?archived=false&scope=all`).then(readResponse);
+  return apiFetch(`${API}/admin/capsules?archived=false&scope=all`).then(readResponse);
 }
 
 async function fetchReservationData() {
   const [reservations, customers, allCapsules] = await Promise.all([
-    apiFetch(`${API}/reservations`).then(readResponse),
-    apiFetch(`${API}/users`).then(readResponse),
+    apiFetch(`${API}/admin/reservations`).then(readResponse),
+    apiFetch(`${API}/admin/customers`).then(readResponse),
     fetchCapsules(),
   ]);
   return {
@@ -108,13 +107,6 @@ async function fetchReservationData() {
 }
 
 // Functions for consistent date, time, and currency formatting.
-function localDateValue(value) {
-  const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 10);
-}
-
 function localDateTimeValue(value) {
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
@@ -909,6 +901,8 @@ function RescheduleModal({ reservation, capsuleName, onClose, onSave, saving }) 
 export default function AdminReservation() {
   const navigate = useNavigate();
   const [reservations, setReservations] = useState([]);
+  const [filteredRows, setFilteredRows] = useState([]);
+  const [listError, setListError] = useState("");
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [customers, setCustomers] = useState([]);
   const [allCapsules, setAllCapsules] = useState([]);
@@ -983,6 +977,41 @@ export default function AdminReservation() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const params = new URLSearchParams({ sort: "-created_at" });
+      if (search.trim()) params.set("search", search.trim());
+      if (capsuleFilter !== "all") params.set("capsule_id", capsuleFilter);
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (paymentFilter !== "all") params.set("payment_status", paymentFilter);
+      if (dateFilter) {
+        const start = new Date(`${dateFilter}T00:00:00`);
+        const end = new Date(start);
+        end.setDate(end.getDate() + 1);
+        params.set("start_after", start.toISOString());
+        params.set("start_before", end.toISOString());
+      }
+
+      try {
+        const rows = await readResponse(
+          await apiFetch(`${API}/admin/reservations?${params}`, { signal: controller.signal })
+        );
+        if (!Array.isArray(rows)) throw new Error("Invalid reservation list response.");
+        if (!controller.signal.aborted) {
+          setFilteredRows(rows);
+          setListError("");
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) setListError(err.message || "Could not filter reservations.");
+      }
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [reservations, search, dateFilter, capsuleFilter, statusFilter, paymentFilter]);
+
+  useEffect(() => {
     const nextEndAt = reservations.reduce((next, reservation) => {
       if (["Completed", "Cancelled"].includes(reservation.status)) return next;
       const endAt = new Date(reservation.endAt).getTime();
@@ -1011,13 +1040,13 @@ export default function AdminReservation() {
   }
 
   function handleNavigate(section) {
-    if (section === "Customers") return navigate("/customers");
-    if (section === "Settings") return navigate("/settings");
-    if (section === "Capsule") return navigate("/capsule");
-    if (section === "Reservation") return navigate("/reservation");
-    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/management");
-    if (section === "Reports" || section === "transactions") return navigate("/reports");
-    return navigate("/dashboard");
+    if (section === "Customers") return navigate("/api/admin/customers");
+    if (section === "Settings") return navigate("/api/admin/settings");
+    if (section === "Capsule") return navigate("/api/admin/capsules");
+    if (section === "Reservation") return navigate("/api/admin/reservations");
+    if (section === "User Management" || section === "Staff Management" || section === "Management") return navigate("/api/admin/users");
+    if (section === "Reports" || section === "transactions") return navigate("/api/admin/reports");
+    return navigate("/api/admin/dashboard");
   }
 
   const capsuleNames = useMemo(
@@ -1039,32 +1068,12 @@ export default function AdminReservation() {
     [reservations, currentTime]
   );
 
-  const filteredReservations = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return reservations.filter((reservation) => {
-      if (conflictsOnly && !reservationConflicts.has(reservation._id)) return false;
-      if (
-        query &&
-        !`${reservation.guestName || ""} ${reservation.guestEmail || ""}`.toLowerCase().includes(query)
-      ) {
-        return false;
-      }
-      if (dateFilter && localDateValue(reservation.startAt) !== dateFilter) return false;
-      if (capsuleFilter !== "all" && reservation.capsuleId !== capsuleFilter) return false;
-      if (statusFilter !== "all" && reservation.status !== statusFilter) return false;
-      if (paymentFilter !== "all" && (reservation.paymentStatus || "Unpaid") !== paymentFilter) return false;
-      return true;
-    });
-  }, [
-    reservations,
-    search,
-    dateFilter,
-    capsuleFilter,
-    statusFilter,
-    paymentFilter,
-    conflictsOnly,
-    reservationConflicts,
-  ]);
+  const filteredReservations = useMemo(
+    () => filteredRows.filter(
+      (reservation) => !conflictsOnly || reservationConflicts.has(reservation._id)
+    ),
+    [filteredRows, conflictsOnly, reservationConflicts]
+  );
 
   const activeReservations = useMemo(
     () => reservations.filter((reservation) => !isHistoricalReservation(reservation, currentTime)),
@@ -1083,12 +1092,7 @@ export default function AdminReservation() {
         : filteredReservations.filter(
             (reservation) => !isHistoricalReservation(reservation, currentTime)
           );
-    return [...list].sort((a, b) => {
-      const aCreatedAt = new Date(a.createdAt).getTime();
-      const bCreatedAt = new Date(b.createdAt).getTime();
-      return (Number.isFinite(bCreatedAt) ? bCreatedAt : 0) -
-        (Number.isFinite(aCreatedAt) ? aCreatedAt : 0);
-    });
+    return list;
   }, [filteredReservations, reservationView, currentTime]);
 
   const pendingCount = reservations.filter((item) => item.status === "Pending").length;
@@ -1105,7 +1109,7 @@ export default function AdminReservation() {
   async function createReservation(data) {
     setSaving(true);
     try {
-      await readResponse(await apiFetch(`${API}/reservations`, {
+      await readResponse(await apiFetch(`${API}/admin/reservations`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -1120,7 +1124,7 @@ export default function AdminReservation() {
   // Sends a PATCH to a reservation and merges the response into the table row.
   // Merging keeps fields the server omits (e.g. guestName).
   async function patchReservation(reservation, body) {
-    const updated = await readResponse(await apiFetch(`${API}/reservations/${reservation._id}`, {
+    const updated = await readResponse(await apiFetch(`${API}/admin/reservations/${reservation._id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -1319,7 +1323,7 @@ export default function AdminReservation() {
     setUpdatingId(reservation._id + "-pay");
     try {
       const updated = await readResponse(
-        await apiFetch(`${API}/reservations/${reservation._id}/payment`, {
+        await apiFetch(`${API}/admin/reservations/${reservation._id}/payment`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(patch),
@@ -1496,6 +1500,12 @@ export default function AdminReservation() {
                     </span>{" "}
                     These active bookings overlap for the same capsule.
                   </p>
+                </div>
+              )}
+
+              {listError && (
+                <div className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700 sm:px-6" role="alert">
+                  {listError}
                 </div>
               )}
  

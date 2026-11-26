@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Mail, ArrowLeft } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import useSettings from '../../hooks/useSettings2'
+import { authApiUrl } from '../../services/authApi'
 import '../../index.css'
 import backgroundImage from '../../assets/page_background.jpg'
 
@@ -24,7 +25,7 @@ function ResetPassword() {
     setStatus({ loading: true, error: '', success: '' })
 
     try {
-      const res = await fetch('http://localhost:5000/api/auth/forgot-password', {
+      const res = await fetch(authApiUrl('forgot-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -32,7 +33,7 @@ function ResetPassword() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.message || 'Could not send the code.')
 
-      navigate('/verify-code', { state: { email } })
+      navigate('/api/auth/verify-reset-code', { state: { email } })
     } catch (err) {
       setStatus({ loading: false, error: err.message, success: '' })
     }
@@ -105,7 +106,7 @@ function ResetPassword() {
             </button>
 
             <Link
-              to="/CustomerLogIn"
+              to="/api/auth/login"
               className="flex items-center justify-center gap-1 text-xs font-medium text-green-800 hover:underline mt-1"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -129,7 +130,7 @@ function ResetPassword() {
               </button>.
             </p>
             <Link
-              to="/CustomerLogIn"
+              to="/api/auth/login"
               className="flex items-center justify-center gap-1 text-xs font-medium text-green-800 hover:underline mt-1"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
