@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import pageBackground from "../../assets/page_background.jpeg";
 import { BedSingle, ChevronDown, ChevronLeft, ChevronRight, ImagePlus, Plus, X, Archive, RotateCcw } from "lucide-react";
@@ -150,14 +150,19 @@ function RoomPhotoGallery({ title, items }) {
       ? [STATIC_CAPSULES[0].image]
       : [];
   const imageKey = images.join("|");
-  const [index, setIndex] = useState(0);
+  const [galleryState, setGalleryState] = useState({ imageKey, index: 0 });
+  const index = galleryState.imageKey === imageKey ? galleryState.index : 0;
   const touchStartX = useRef(null);
-
-  useEffect(() => setIndex(0), [imageKey]);
 
   const move = (direction) => {
     if (images.length < 2) return;
-    setIndex((current) => (current + direction + images.length) % images.length);
+    setGalleryState((current) => {
+      const currentIndex = current.imageKey === imageKey ? current.index : 0;
+      return {
+        imageKey,
+        index: (currentIndex + direction + images.length) % images.length,
+      };
+    });
   };
 
   return (
@@ -292,7 +297,7 @@ export default function StaffSpacesandServicesManagement() {
 
   // ---------- Load data from the database ----------
   // scope=all asks the server for the spaces of every room (each in its own collection)
-  async function loadCapsules(showLoading = true) {
+  const loadCapsules = useCallback(async (showLoading = true) => {
     try {
       if (showLoading) setLoading(true);
       const res = await fetch(
@@ -313,34 +318,64 @@ export default function StaffSpacesandServicesManagement() {
     } finally {
       if (showLoading) setLoading(false);
     }
-  }
+  }, [activeTab]);
 
-  async function loadRooms() {
+  const fetchRooms = useCallback(async () => {
     try {
       const res = await fetch(`${CAPSULES}/rooms`, { headers: apiHeaders(), cache: "no-store" });
       if (!res.ok) throw new Error(`Could not load rooms (${res.status}).`);
-      setServerRooms(await res.json());
+      return await res.json();
     } catch (err) {
-      // Not fatal: the page still shows the default rooms
       console.error(err);
+      return null;
     }
-  }
+  }, []);
 
   // Runs on first load and every time you switch tabs
   useEffect(() => {
-    const refreshCapsules = () => { void loadCapsules(false); };
-    void loadCapsules();
+    let active = true;
+    const loadCurrentTab = async (showLoading = false) => {
+      try {
+        const res = await fetch(
+          `${CAPSULES}?archived=${activeTab === "archived"}&scope=all`,
+          { headers: apiHeaders(), cache: "no-store" }
+        );
+        if (!res.ok) throw new Error(`Could not load services (${res.status}).`);
+        const data = await res.json();
+        if (active) setCapsules(data.map(toRow));
+      } catch (err) {
+        if (!active) return;
+        console.error(err);
+        if (showLoading) {
+          const message = err.message || "Could not load services.";
+          alert(err.message?.includes("(429)")
+            ? "The service list was refreshed too often. Wait a minute, then try again."
+            : `${message} Check that VITE_API_URL points to the running backend.`);
+        }
+      } finally {
+        if (active && showLoading) setLoading(false);
+      }
+    };
+    const refreshCapsules = () => { void loadCurrentTab(false); };
+    void loadCurrentTab(true);
     const intervalId = window.setInterval(refreshCapsules, 15000);
     window.addEventListener("focus", refreshCapsules);
     return () => {
+      active = false;
       window.clearInterval(intervalId);
       window.removeEventListener("focus", refreshCapsules);
     };
   }, [activeTab]);
 
   useEffect(() => {
-    loadRooms();
-  }, []);
+    let active = true;
+    void fetchRooms().then((rooms) => {
+      if (active && rooms !== null) setServerRooms(rooms);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchRooms]);
 
   // ---------- Cards and filters ----------
   // The six default rooms first, then rooms created later (A-Z)
@@ -569,7 +604,8 @@ export default function StaffSpacesandServicesManagement() {
 
       setRoomModalOpen(false);
       setNewRoomName("");
-      await loadRooms();
+      const rooms = await fetchRooms();
+      if (rooms !== null) setServerRooms(rooms);
     } catch (err) {
       console.error(err);
       alert("Could not reach the server.");
@@ -609,7 +645,12 @@ export default function StaffSpacesandServicesManagement() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveTab(key)}
+                  onClick={() => {
+                    if (key !== activeTab) {
+                      setLoading(true);
+                      setActiveTab(key);
+                    }
+                  }}
                   className={`border-b-2 pb-3 text-sm font-semibold ${
                     activeTab === key
                       ? "border-[#2F9E7A] text-[#0B3B2A]"

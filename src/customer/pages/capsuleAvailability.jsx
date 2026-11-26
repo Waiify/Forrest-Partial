@@ -1067,17 +1067,6 @@ export default function CapsuleAvailability({ onBook }) {
                             );
 
 
-                          const unavailable =
-                            [
-                              "Booked",
-                              "Reserved",
-                              "Cleaning",
-                              "Maintenance",
-                            ].includes(
-                              slotStatus
-                            );
-
-
                           return (
 
                             <div

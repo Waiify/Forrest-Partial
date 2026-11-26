@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import pageBackground from "../../assets/page_background.jpeg";
 import { BedSingle, ChevronDown, ChevronLeft, ChevronRight, ImagePlus, Plus, X, Archive, RotateCcw } from "lucide-react";
@@ -162,14 +162,19 @@ function RoomPhotoGallery({ title, items }) {
       ? [STATIC_CAPSULES[0].image]
       : [];
   const imageKey = images.join("|");
-  const [index, setIndex] = useState(0);
+  const [galleryState, setGalleryState] = useState({ imageKey, index: 0 });
+  const index = galleryState.imageKey === imageKey ? galleryState.index : 0;
   const touchStartX = useRef(null);
-
-  useEffect(() => setIndex(0), [imageKey]);
 
   const move = (direction) => {
     if (images.length < 2) return;
-    setIndex((current) => (current + direction + images.length) % images.length);
+    setGalleryState((current) => {
+      const currentIndex = current.imageKey === imageKey ? current.index : 0;
+      return {
+        imageKey,
+        index: (currentIndex + direction + images.length) % images.length,
+      };
+    });
   };
 
   return (
@@ -449,9 +454,9 @@ export default function AdminCapsule() {
 
   // ---------- Load data from the database ----------
   // scope=all asks the server for the spaces of every room (each in its own collection)
-  async function loadCapsules(forceRefresh = false) {
+  const loadCapsules = useCallback(async (forceRefresh = false) => {
+    setLoading(true);
     try {
-      setLoading(true);
       const data = await fetchServiceList(
         `${CAPSULES}?archived=${activeTab === "archived"}&scope=all`,
         forceRefresh
@@ -472,26 +477,58 @@ export default function AdminCapsule() {
     } finally {
       setLoading(false);
     }
-  }
-
-  async function loadRooms(forceRefresh = false) {
-    try {
-      setServerRooms(await fetchServiceList(`${CAPSULES}/rooms`, forceRefresh));
-    } catch (err) {
-      // Not fatal: the page still shows the default rooms
-      console.error(err);
-    }
-  }
+  }, [activeTab]);
 
   // Runs on first load and every time you switch tabs
   useEffect(() => {
-    void loadCapsules();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let active = true;
+    const loadCurrentTab = async () => {
+      try {
+        const data = await fetchServiceList(
+          `${CAPSULES}?archived=${activeTab === "archived"}&scope=all`
+        );
+        if (active) setCapsules(data.map(toRow));
+      } catch (err) {
+        if (!active) return;
+        console.error(err);
+        if (err.status === 429) {
+          alert("The service list was refreshed too often. Please wait a minute and try again.");
+        } else {
+          const backendHint = err.status
+            ? ""
+            : " Check that the backend is running and VITE_API_URL is correct.";
+          alert(
+            `Could not load services${err.status ? ` (HTTP ${err.status})` : ""}: ${err.message || "The request failed."}${backendHint}`
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadCurrentTab();
+    return () => {
+      active = false;
+    };
   }, [activeTab]);
 
-  useEffect(() => {
-    loadRooms();
+  const fetchRooms = useCallback(async (forceRefresh = false) => {
+    try {
+      return await fetchServiceList(`${CAPSULES}/rooms`, forceRefresh);
+    } catch (err) {
+      console.error(err);
+      return null;
+    }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchRooms().then((rooms) => {
+      if (active && rooms !== null) setServerRooms(rooms);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchRooms]);
 
   // ---------- Cards and filters ----------
   // The six default rooms first, then rooms created later (A-Z)
@@ -730,7 +767,8 @@ export default function AdminCapsule() {
 
       setRoomModalOpen(false);
       setNewRoomName("");
-      await loadRooms(true);
+      const rooms = await fetchRooms(true);
+      if (rooms !== null) setServerRooms(rooms);
     } catch (err) {
       console.error(err);
       alert("Could not reach the server.");
@@ -771,7 +809,12 @@ export default function AdminCapsule() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setActiveTab(key)}
+                  onClick={() => {
+                    if (key !== activeTab) {
+                      setLoading(true);
+                      setActiveTab(key);
+                    }
+                  }}
                   className={`border-b-2 pb-3 text-sm font-semibold ${
                     activeTab === key
                       ? "border-[#2F9E7A] text-[#0B3B2A]"

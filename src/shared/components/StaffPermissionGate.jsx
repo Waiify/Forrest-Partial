@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { authApiUrl } from "../../services/authApi.js";
 import { readSessionUser, userHasPermission } from "../../utils/permissionUtils.js";
@@ -21,46 +21,49 @@ export default function StaffPermissionGate({
   const [user, setUser] = useState(cachedUser);
   const hasCachedUser = useRef(Boolean(cachedUser?.role));
 
-  const verifySession = useCallback(async () => {
-    const token = sessionStorage.getItem("token");
-    if (!token) {
-      hasCachedUser.current = false;
-      setStatus("unauthorized");
-      setUser(null);
-      return;
-    }
-
-    if (!hasCachedUser.current) setStatus("checking");
-    try {
-      const response = await fetch(authApiUrl("me"), {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (response.status === 401 || response.status === 403) {
-        clearLocalSession();
-        window.dispatchEvent(new CustomEvent("userUpdated", { detail: null }));
-        hasCachedUser.current = false;
-        setUser(null);
-        setStatus("unauthorized");
-        return;
-      }
-      if (!response.ok) throw new Error("Could not verify your account.");
-
-      const verifiedUser = await response.json();
-      if (!verifiedUser?.role) throw new Error("The server returned an invalid account.");
-      sessionStorage.setItem("user", JSON.stringify(verifiedUser));
-      window.dispatchEvent(new CustomEvent("userUpdated", { detail: verifiedUser }));
-      hasCachedUser.current = true;
-      setUser(verifiedUser);
-      setStatus("ready");
-    } catch (error) {
-      console.error("Could not verify the current session.", error);
-      if (!hasCachedUser.current) setStatus("error");
-    }
-  }, []);
-
   useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const verifySession = async () => {
+      const token = sessionStorage.getItem("token");
+      if (!token) return;
+
+      try {
+        const response = await fetch(authApiUrl("me"), {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (!active) return;
+        if (response.status === 401 || response.status === 403) {
+          clearLocalSession();
+          window.dispatchEvent(new CustomEvent("userUpdated", { detail: null }));
+          hasCachedUser.current = false;
+          setUser(null);
+          setStatus("unauthorized");
+          return;
+        }
+        if (!response.ok) throw new Error("Could not verify your account.");
+
+        const verifiedUser = await response.json();
+        if (!active) return;
+        if (!verifiedUser?.role) throw new Error("The server returned an invalid account.");
+        sessionStorage.setItem("user", JSON.stringify(verifiedUser));
+        window.dispatchEvent(new CustomEvent("userUpdated", { detail: verifiedUser }));
+        hasCachedUser.current = true;
+        setUser(verifiedUser);
+        setStatus("ready");
+      } catch (error) {
+        if (!active || error.name === "AbortError") return;
+        console.error("Could not verify the current session.", error);
+        if (!hasCachedUser.current) setStatus("error");
+      }
+    };
     void verifySession();
-  }, [verifySession, attempt]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [attempt]);
 
   if (status === "checking") {
     return <div role="status" style={{ padding: 24, textAlign: "center" }}>Verifying access…</div>;
@@ -69,7 +72,21 @@ export default function StaffPermissionGate({
     return (
       <div role="alert" style={{ padding: 24, textAlign: "center" }}>
         <p>We couldn’t verify your account. Check your connection and try again.</p>
-        <button type="button" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!sessionStorage.getItem("token")) {
+              hasCachedUser.current = false;
+              setUser(null);
+              setStatus("unauthorized");
+              return;
+            }
+            setStatus("checking");
+            setAttempt((value) => value + 1);
+          }}
+        >
+          Try again
+        </button>
       </div>
     );
   }

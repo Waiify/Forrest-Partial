@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { signOut } from "firebase/auth";
-import { Bell, CornerDownLeft, LogOut, Search, Settings, User, X } from "lucide-react";
+import { Bell, CornerDownLeft, LogOut, Search, X } from "lucide-react";
 
 import { getFirebaseAuth } from "../../services/firebase";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
@@ -126,7 +126,7 @@ export default function StaffHeader({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileSearchExpanded, setMobileSearchExpanded] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeSearch, setActiveSearch] = useState({ query: null, index: 0 });
   const menuRef = useRef(null);
   const notificationRef = useRef(null);
   const searchRef = useRef(null);
@@ -137,6 +137,16 @@ export default function StaffHeader({
   const [localQuery, setLocalQuery] = useState("");
   const query = isControlled ? controlledQuery ?? "" : localQuery;
   const updateQuery = isControlled ? controlledSetQuery : setLocalQuery;
+  const activeIndex = activeSearch.query === query ? activeSearch.index : 0;
+  const setActiveIndex = (nextIndex) => {
+    setActiveSearch((current) => {
+      const currentIndex = current.query === query ? current.index : 0;
+      return {
+        query,
+        index: typeof nextIndex === "function" ? nextIndex(currentIndex) : nextIndex,
+      };
+    });
+  };
   useEffect(() => {
     if (mobileSearchExpanded) searchRef.current?.focus();
   }, [mobileSearchExpanded]);
@@ -166,11 +176,6 @@ export default function StaffHeader({
       navigate(LOGIN_ROUTE, { replace: true });
     }
   }, [user, navigate]);
-
-  // Start from the first result every time the query changes
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query]);
 
   // Close dropdowns kung click sa gawas o Escape
   useEffect(() => {
@@ -217,12 +222,6 @@ export default function StaffHeader({
     document.addEventListener("keydown", handleSlash);
     return () => document.removeEventListener("keydown", handleSlash);
   }, []);
-
-  // Isira ang menu dayon moadto sa lain nga page
-  function goTo(path) {
-    setMenuOpen(false);
-    navigate(path);
-  }
 
   function toggleMenu() {
     setNotificationsOpen(false);

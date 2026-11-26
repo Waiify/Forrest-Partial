@@ -63,6 +63,21 @@ function toCustomer(u) {
   };
 }
 
+async function fetchCustomers(signal) {
+  const res = await fetch(apiUrl("admin/customers"), { signal });
+  if (!res.ok) {
+    const contentType = res.headers.get("content-type") || "";
+    const details = contentType.includes("application/json")
+      ? await res.json()
+      : null;
+    const message = typeof details?.message === "string" ? `: ${details.message}` : "";
+    throw new Error(`Could not load customers (HTTP ${res.status})${message}.`);
+  }
+  const users = await res.json();
+  if (!Array.isArray(users)) throw new Error("Customer API returned an unexpected response.");
+  return users.map(toCustomer);
+}
+
 function StatusBadge({ status }) {
   const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG["checked-out"];
   return (
@@ -444,35 +459,33 @@ export default function Customers() {
     navigate(routes[section] ?? "/api/staff/dashboard");
   }
 
-  const load = useCallback(async (signal) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        setCustomers(await fetchCustomers(controller.signal));
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        setError(err.message || "Could not load customers.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, []);
+
+  const retryLoad = async () => {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(apiUrl("admin/customers"), { signal });
-      if (!res.ok) {
-        const contentType = res.headers.get("content-type") || "";
-        const details = contentType.includes("application/json")
-          ? await res.json()
-          : null;
-        const message = typeof details?.message === "string" ? `: ${details.message}` : "";
-        throw new Error(`Could not load customers (HTTP ${res.status})${message}.`);
-      }
-      const users = await res.json();
-      if (!Array.isArray(users)) throw new Error("Customer API returned an unexpected response.");
-      setCustomers(users.map(toCustomer));
+      setCustomers(await fetchCustomers());
     } catch (err) {
-      if (err.name === "AbortError") return;
       setError(err.message || "Could not load customers.");
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      setLoading(false);
     }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
+  };
 
   const counts = useMemo(() => {
     const disabled = customers.filter((c) => c.status === "disabled").length;
@@ -555,7 +568,7 @@ export default function Customers() {
                 customers={visible}
                 loading={loading}
                 error={error}
-                onRetry={() => load()}
+                onRetry={retryLoad}
                 hasFilters={hasFilters}
                 onClearFilters={clearFilters}
                 onSelect={setSelected}

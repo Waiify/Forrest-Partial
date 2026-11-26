@@ -115,14 +115,19 @@ function CategoryCard({ title, rooms, onView, canView = true }) {
       ? [STATIC_CAPSULES[0].image]
       : [];
   const imageKey = images.join("|");
-  const [imageIndex, setImageIndex] = useState(0);
+  const [galleryState, setGalleryState] = useState({ imageKey, index: 0 });
+  const imageIndex = galleryState.imageKey === imageKey ? galleryState.index : 0;
   const touchStartX = useRef(null);
-
-  useEffect(() => setImageIndex(0), [imageKey]);
 
   const movePhoto = (direction) => {
     if (images.length < 2) return;
-    setImageIndex((current) => (current + direction + images.length) % images.length);
+    setGalleryState((current) => {
+      const currentIndex = current.imageKey === imageKey ? current.index : 0;
+      return {
+        imageKey,
+        index: (currentIndex + direction + images.length) % images.length,
+      };
+    });
   };
   const isCompactRoom = title === "Study Room" || title === "Capsule Pods";
 
@@ -282,54 +287,52 @@ export default function StaffSpacesandServicesAvailability() {
     });
   }
 
-  // One request returns the active spaces of EVERY room (each room is its own
-  // collection on the server). A second request gets all room names, so a new
-  // room shows its card even before it has any spaces.
-  async function loadSpaces(showLoading = false) {
-    if (showLoading) setLoading(true);
-
-    try {
-      const [spacesRes, roomsRes] = await Promise.all([
-        fetch(`${API}/capsules?archived=false&scope=all`, { headers: apiHeaders(), cache: "no-store" }),
-        fetch(`${API}/capsules/rooms`, { headers: apiHeaders(), cache: "no-store" }).catch(() => null),
-      ]);
-
-      if (!spacesRes.ok) throw new Error(`Could not load services (${spacesRes.status}).`);
-      const data = await spacesRes.json();
-      if (!Array.isArray(data)) throw new Error("capsules did not return a list");
-
-      const rows = data.map(mapRecord);
-
-      let serverRooms = [];
-      if (roomsRes && roomsRes.ok) {
-        const list = await roomsRes.json();
-        if (Array.isArray(list)) serverRooms = list;
-      }
-
-      const extras = [
-        ...new Set([...serverRooms, ...rows.map((r) => r.category)]),
-      ]
-        .filter((r) => r && String(r).trim().toLowerCase() !== "try room" && !DEFAULT_ROOMS.includes(r))
-        .sort((a, b) => a.localeCompare(b));
-
-      setSpaces(rows);
-      setCategories([...DEFAULT_ROOMS, ...extras]);
-      setLoadError("");
-    } catch (err) {
-      console.warn("Could not load spaces from the configured API:", err);
-      setLoadError(err.message || "Could not load services from the backend.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   // Refresh frequently enough for new services to appear while staying under the shared API limit.
   useEffect(() => {
-    const refreshSpaces = () => { void loadSpaces(false); };
-    loadSpaces(true);
+    let active = true;
+    const loadSpaces = async () => {
+      try {
+        const [spacesRes, roomsRes] = await Promise.all([
+          fetch(`${API}/capsules?archived=false&scope=all`, { headers: apiHeaders(), cache: "no-store" }),
+          fetch(`${API}/capsules/rooms`, { headers: apiHeaders(), cache: "no-store" }).catch(() => null),
+        ]);
+
+        if (!spacesRes.ok) throw new Error(`Could not load services (${spacesRes.status}).`);
+        const data = await spacesRes.json();
+        if (!Array.isArray(data)) throw new Error("capsules did not return a list");
+
+        const rows = data.map(mapRecord);
+
+        let serverRooms = [];
+        if (roomsRes && roomsRes.ok) {
+          const list = await roomsRes.json();
+          if (Array.isArray(list)) serverRooms = list;
+        }
+
+        const extras = [
+          ...new Set([...serverRooms, ...rows.map((r) => r.category)]),
+        ]
+          .filter((r) => r && String(r).trim().toLowerCase() !== "try room" && !DEFAULT_ROOMS.includes(r))
+          .sort((a, b) => a.localeCompare(b));
+
+        if (!active) return;
+        setSpaces(rows);
+        setCategories([...DEFAULT_ROOMS, ...extras]);
+        setLoadError("");
+      } catch (err) {
+        if (!active) return;
+        console.warn("Could not load spaces from the configured API:", err);
+        setLoadError(err.message || "Could not load services from the backend.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    const refreshSpaces = () => { void loadSpaces(); };
+    void loadSpaces();
     const timer = setInterval(refreshSpaces, 15000);
     window.addEventListener("focus", refreshSpaces);
     return () => {
+      active = false;
       clearInterval(timer);
       window.removeEventListener("focus", refreshSpaces);
     };

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, CalendarDays, BedSingle } from "lucide-react";
 
@@ -56,7 +56,17 @@ export default function CustomerDashboard() {
   const active = getCustomerSectionFromPath(location.pathname);
   const [query, setQuery] = useState("");
   const [selectedReservation, setSelectedReservation] = useState(null);
-  const [notifications, setNotifications] = useState([]);
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = localStorage.getItem("customerNotifications");
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+      console.error("Failed to load saved notifications:", error);
+      return [];
+    }
+  });
   const [bookingSelection, setBookingSelection] = useState(null);
   const [detailSource, setDetailSource] = useState("My Reservation");
 
@@ -68,7 +78,19 @@ export default function CustomerDashboard() {
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [historyRefreshing, setHistoryRefreshing] = useState(false);
   const [historyRefreshError, setHistoryRefreshError] = useState("");
-  const [reservationActivities, setReservationActivities] = useState({});
+  const [reservationActivities, setReservationActivities] = useState(() => {
+    try {
+      const saved = localStorage.getItem("reservationActivities");
+      if (!saved) return {};
+      const parsed = JSON.parse(saved);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : {};
+    } catch (error) {
+      console.error("Failed to load saved reservation activities:", error);
+      return {};
+    }
+  });
   const [isRescheduling, setIsRescheduling] = useState(false);
   const [rescheduleDate, setRescheduleDate] = useState("");
   const [rescheduleStartTime, setRescheduleStartTime] = useState("");
@@ -97,24 +119,6 @@ export default function CustomerDashboard() {
   }
 
   /* =====================================================
-      LOAD SAVED NOTIFICATIONS FROM LOCAL STORAGE
-  ====================================================== */
-
-  useEffect(() => {
-    const savedNotifications = localStorage.getItem("customerNotifications");
-    if (!savedNotifications) return;
-
-    try {
-      const parsedNotifications = JSON.parse(savedNotifications);
-      if (Array.isArray(parsedNotifications)) {
-        setNotifications(parsedNotifications);
-      }
-    } catch (error) {
-      console.error("Failed to load saved notifications:", error);
-    }
-  }, []);
-
-  /* =====================================================
       SAVE NOTIFICATIONS TO LOCAL STORAGE
   ====================================================== */
 
@@ -130,32 +134,10 @@ export default function CustomerDashboard() {
   };
 
   /* =====================================================
-      LOAD SAVED RESERVATION ACTIVITIES FROM LOCAL STORAGE
-  ====================================================== */
-
-  useEffect(() => {
-    const savedActivities = localStorage.getItem("reservationActivities");
-    if (!savedActivities) return;
-
-    try {
-      const parsedActivities = JSON.parse(savedActivities);
-      if (
-        parsedActivities &&
-        typeof parsedActivities === "object" &&
-        !Array.isArray(parsedActivities)
-      ) {
-        setReservationActivities(parsedActivities);
-      }
-    } catch (error) {
-      console.error("Failed to load saved reservation activities:", error);
-    }
-  }, []);
-
-  /* =====================================================
       SAVE RESERVATION ACTIVITIES TO LOCAL STORAGE
   ====================================================== */
 
-  const saveReservationActivities = (updatedActivities) => {
+  const saveReservationActivities = useCallback((updatedActivities) => {
     try {
       localStorage.setItem(
         "reservationActivities",
@@ -164,14 +146,14 @@ export default function CustomerDashboard() {
     } catch (error) {
       console.error("Failed to save reservation activities:", error);
     }
-  };
+  }, []);
 
   /* =====================================================
       APPEND RESERVATION ACTIVITY SAFELY
       Always reads the latest localStorage value first so
       activities cannot be lost because of stale React state.
   ====================================================== */
-  const appendReservationActivity = (reservationId, activity) => {
+  const appendReservationActivity = useCallback((reservationId, activity) => {
     if (!reservationId) {
       console.error("Cannot save reservation activity: missing reservation ID.");
       return;
@@ -217,7 +199,7 @@ export default function CustomerDashboard() {
     setReservationActivities(updatedActivities);
 
     console.log("Reservation activity saved locally:", key, activity);
-  };
+  }, [saveReservationActivities]);
 
   /* =====================================================
       LOAD RESERVATIONS FROM MONGODB
@@ -438,7 +420,7 @@ export default function CustomerDashboard() {
     return () => {
       clearInterval(intervalId);
     };
-  }, [user?.id, user?._id, historyRefreshKey]);
+  }, [user?.id, user?._id, historyRefreshKey, appendReservationActivity]);
 
   /* =====================================================
       SEARCH BAR
@@ -603,12 +585,6 @@ export default function CustomerDashboard() {
   /* =====================================================
       VIEW HISTORY RESERVATION
   ====================================================== */
-
-  const handleViewHistoryReservation = (reservation) => {
-    setSelectedReservation(reservation);
-    setDetailSource("Reservation History");
-    changeSection("Reservation History");
-  };
 
   /* =====================================================
       CANCEL RESERVATION

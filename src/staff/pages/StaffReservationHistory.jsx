@@ -212,8 +212,8 @@ export default function StaffReservationHistory() {
   const handleNavigate = (section) =>
     navigate(ROUTES[section] ?? ROUTES.Dashboard);
 
-  async function restoreReservation(reservation) {
-    if (new Date(reservation.startAt).getTime() <= Date.now()) {
+  async function restoreReservation(reservation, currentTime) {
+    if (new Date(reservation.startAt).getTime() <= currentTime) {
       void historyAlert({
         title: "Reservation is in the past",
         text: "Past reservations cannot be restored. Create a new reservation instead.",
@@ -730,7 +730,7 @@ export default function StaffReservationHistory() {
                                 {reservation.status === "Cancelled" ? (
                                   <button
                                     type="button"
-                                    onClick={() => restoreReservation(reservation)}
+                                    onClick={() => restoreReservation(reservation, Date.now())}
                                     disabled={updatingId === reservation._id}
                                     className="inline-flex items-center gap-1 rounded-lg border border-[#CFE3D9] px-2.5 py-1.5 text-xs font-semibold text-[#315D49] transition hover:bg-[#F3F9F5] disabled:cursor-not-allowed disabled:opacity-60"
                                   >

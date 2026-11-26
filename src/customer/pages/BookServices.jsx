@@ -32,15 +32,20 @@ function getSelectionId(selection) {
 }
 
 function ServicePhotoGallery({ images, alt, status, statusStyle, statusIcon: StatusIcon }) {
-  const [index, setIndex] = useState(0);
-  const touchStartX = useRef(null);
   const imageKey = images.join("|");
-
-  useEffect(() => setIndex(0), [imageKey]);
+  const [galleryState, setGalleryState] = useState({ imageKey, index: 0 });
+  const index = galleryState.imageKey === imageKey ? galleryState.index : 0;
+  const touchStartX = useRef(null);
 
   const move = (direction) => {
     if (images.length < 2) return;
-    setIndex((current) => (current + direction + images.length) % images.length);
+    setGalleryState((current) => {
+      const currentIndex = current.imageKey === imageKey ? current.index : 0;
+      return {
+        imageKey,
+        index: (currentIndex + direction + images.length) % images.length,
+      };
+    });
   };
 
   return (
@@ -348,57 +353,6 @@ export default function BookServices({
 
   const [step, setStep] = useState(1);
   const [error, setError] = useState("");
-
-  /* =====================================================
-     PREFILL FROM CAPSULE AVAILABILITY
-  ====================================================== */
-
-  useEffect(() => {
-    if (!bookingSelection) return;
-
-    if (bookingSelection.date) {
-      setSelectedDate(
-        getLocalDateString(bookingSelection.date)
-      );
-    }
-
-    const selectedStart =
-      bookingSelection.checkIn ||
-      bookingSelection.time?.split(" - ")[0] ||
-      "";
-
-    const selectedEnd =
-      bookingSelection.checkOut ||
-      bookingSelection.time?.split(" - ")[1] ||
-      "";
-
-    const normalizedStart = normalizeTime(selectedStart);
-    const normalizedEnd = normalizeTime(selectedEnd);
-
-    if (normalizedStart) {
-      setStartTime(normalizedStart);
-    }
-
-    if (bookingSelection.durationHours) {
-      setDurationHours(
-        String(bookingSelection.durationHours)
-      );
-    } else if (normalizedStart && normalizedEnd) {
-      setDurationHours(
-        getDurationFromTimeRange(
-          normalizedStart,
-          normalizedEnd
-        )
-      );
-    }
-
-    if (bookingSelection.capsule?.id) {
-      setSelectedCapsule(getSelectionId(bookingSelection));
-    }
-
-    setStep(1);
-    setError("");
-  }, [bookingSelection]);
 
   /* =====================================================
      AVAILABLE CAPSULES
