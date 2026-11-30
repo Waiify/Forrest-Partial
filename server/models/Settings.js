@@ -3,7 +3,7 @@
 const mongoose = require('mongoose');
 
 // SETTINGS (admin Settings page: turn integrations on or off)
-// FIX: added 'googleMapsEnabled' and 'pdfExportEnabled' (the Settings and Reports pages depend on them)
+
 const SETTING_KEYS = [
   'googleAuthEnabled',
   'recaptchaEnabled',

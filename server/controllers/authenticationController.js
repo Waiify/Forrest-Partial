@@ -76,20 +76,25 @@ module.exports = function createAuthenticationController(context) {
     signup: async (req, res) => {
       try {
         const { firstName, lastName, email, username, password } = req.body;
-    
-        if (!email || !password || password.length < 8) {
+
+        const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+        if (!normalizedEmail || typeof password !== 'string' || password.length < 8) {
           return res.status(400).json({ message: 'Email and a password of 8+ characters are required' });
         }
-    
-        const exists = await User.findOne({ $or: [{ email: email.toLowerCase() }, { username }] });
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+          return res.status(400).json({ message: 'Please enter a valid email address' });
+        }
+
+        const exists = await User.findOne({ $or: [{ email: normalizedEmail }, { username }] });
         if (exists) return res.status(409).json({ message: 'Email or username already in use' });
-    
+
         const hashed = await bcrypt.hash(password, 10);
-        const created = await User.create({ firstName, lastName, email, username, password: hashed });
-    
+        const created = await User.create({ firstName, lastName, email: normalizedEmail, username, password: hashed });
+
         // AUDIT
         await audit(req, { userId: created._id, action: 'auth.signup', description: 'Account created' });
-    
+
         res.status(201).json({ message: 'Account created' });
       } catch (err) {
         console.error(err);

@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Menu,
   X,
+  QrCode,
 } from "lucide-react";
 import logo from "../../assets/logo.jpg";
 import { canAccessPage, useLiveSessionUser } from "../../utils/permissionUtils.js";
@@ -36,6 +37,7 @@ const NAV_SECTIONS = [
     title: "Reservations",
     items: [
       { id: "StaffReservation", label: "Reservations", icon: FileText },
+      { id: "StaffQRScanner", label: "QR Scanner", icon: QrCode },
       { id: "StaffReservationHistory", label: "History", icon: History },
     ],
   },

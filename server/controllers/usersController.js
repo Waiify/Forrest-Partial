@@ -207,25 +207,34 @@ module.exports = function createUsersController(context) {
     },
     createStaff: async (req, res) => {
       try {
-        const { name, email, password } = req.body;
-        if (!name || !email || !password || password.length < 8) {
-          return res.status(400).json({ message: 'Name, email and an 8+ character password are required' });
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const { name, email, password } = body;
+        const normalizedName = typeof name === 'string' ? name.trim() : '';
+        const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+        if (
+          !normalizedName ||
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+          typeof password !== 'string' ||
+          password.length < 8
+        ) {
+          return res.status(400).json({
+            message: 'Name, a valid email, and an 8+ character password are required',
+          });
         }
     
-        const lowerEmail = email.toLowerCase();
-        if (await User.findOne({ email: lowerEmail })) {
+        if (await User.findOne({ email: normalizedEmail })) {
           return res.status(409).json({ message: 'Email already in use' });
         }
     
         // Bahinon ang full name: first name ug last name
-        const [firstName, ...rest] = name.trim().split(' ');
+        const [firstName, ...rest] = normalizedName.split(/\s+/);
     
         const username = await findAvailableUsername(User, usernameFromName(firstName, 'staff'));
     
         const user = await User.create({
           firstName,
           lastName: rest.join(' ') || '-',
-          email: lowerEmail,
+          email: normalizedEmail,
           username,
           password: await bcrypt.hash(password, 10),
           role: 'staff',      // server ang mo-set, dili ang browser
@@ -235,7 +244,7 @@ module.exports = function createUsersController(context) {
         // AUDIT
         await audit(req, {
           action: 'staff.create',
-          description: `Created staff account ${lowerEmail}`,
+          description: `Created staff account ${normalizedEmail}`,
           entityType: 'user',
           entityId: user._id,
         });
@@ -248,7 +257,7 @@ module.exports = function createUsersController(context) {
     },
     updateStaffStatus: async (req, res) => {
       try {
-        const { status } = req.body;
+        const status = req.body && typeof req.body === 'object' ? req.body.status : undefined;
         if (!['active', 'disabled'].includes(status)) {
           return res.status(400).json({ message: 'Invalid status' });
         }

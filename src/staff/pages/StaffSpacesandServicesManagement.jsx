@@ -27,6 +27,7 @@ const ROUTES = {
   StaffSpacesandServicesAvailability: "/api/staff/service-availability",
   StaffReservation: "/api/staff/reservations",
   StaffReservationHistory: "/api/staff/reservation-history",
+  StaffQRScanner: "/api/staff/qr-scanner",
   StaffSystemLogs: "/api/staff/system-logs",
 };
 const PAGE_TITLES = {
@@ -35,6 +36,7 @@ const PAGE_TITLES = {
   StaffSpacesandServicesAvailability: "Spaces and Services Availability",
   StaffReservation: "Reservation",
   StaffReservationHistory: "Reservation History",
+  StaffQRScanner: "QR Scanner",
   StaffSystemLogs: "System Logs",
 };
 

@@ -18,7 +18,6 @@ import logo from "../../assets/logo.jpg";
 const links = [
   ["Features", "#features"],
   ["How it works", "#how"],
-  ["Rates", "#rates"],
   ["Find us", "#location"],
   ["FAQ", "#faq"],
 ];
@@ -39,16 +38,8 @@ const steps = [
   ["Check in & focus", "Arrive on time and track your remaining time on your dashboard."],
 ];
 
-const rateIncludes = [
-  "Private capsule for focused work",
-  "High-speed Wi-Fi",
-  "Online reservation with staff approval",
-  "Reminders before your session and expiry alerts",
-];
-
 const faqs = [
   { q: "How do I reserve a capsule?", a: "Create an account, choose your preferred date and time, pick an available capsule and submit your request. Staff will review it and you will be notified of the result." },
-  { q: "How much does it cost?", a: "Capsules are ₱60 per hour. You only pay for the time you reserve." },
   { q: "Will I get a reminder?", a: "Yes. You will receive reminders before your reservation starts and a notice when it is about to expire." },
   { q: "Can I see my past reservations?", a: "Yes. Your dashboard keeps your reservation history, capsule usage and activity records." },
   { q: "I forgot my password. What do I do?", a: "Request a verification code from the login page, then use it to set a new password." },
@@ -122,7 +113,7 @@ function Hero({ mapsEnabled, settingsLoaded }) {
       <div className="relative mx-auto max-w-6xl px-5 py-24 md:py-32">
         <div className="max-w-3xl">
           <h1 className="font-display text-5xl font-semibold leading-[1.05] md:text-7xl">
-            Reserve your quiet capsule, <span className="text-lichen">before you arrive.</span>
+            Reserve your quiet spaces, <span className="text-lichen">before you arrive.</span>
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-sage">
             Book your date and time, get reminders and track your remaining time —
@@ -136,7 +127,6 @@ function Hero({ mapsEnabled, settingsLoaded }) {
             )}
           </div>
           <dl className="mt-12 flex flex-wrap gap-x-10 gap-y-4 text-sm text-sage">
-            <div><dt className="sr-only">Rate</dt><dd><span className="block font-display text-2xl font-semibold text-white">₱60</span>per hour</dd></div>
             <div><dt className="sr-only">Booking</dt><dd><span className="block font-display text-2xl font-semibold text-white">24/7</span>online booking</dd></div>
             <div><dt className="sr-only">Access</dt><dd><span className="block font-display text-2xl font-semibold text-white">Hourly</span>flexible access</dd></div>
           </dl>
@@ -198,30 +188,6 @@ function HowItWorks() {
             </li>
           ))}
         </ol>
-      </div>
-    </section>
-  );
-}
-
-function Rates() {
-  return (
-    <section id="rates" className="mx-auto max-w-6xl px-5 py-20 md:py-28">
-      <SectionTitle eyebrow="Rates" title="Simple, pay-by-the-hour pricing" text="Book only the time you need." />
-      <div className="mt-12 grid overflow-hidden rounded-3xl border border-sage/60 bg-white md:grid-cols-2">
-        <div className="bg-canopy p-10 text-mist md:p-12">
-          <p className="font-display text-6xl font-semibold md:text-7xl">
-            ₱60<span className="ml-2 text-xl font-medium text-sage">/ hour</span>
-          </p>
-          <p className="mt-4 text-sage">Flexible hourly access to a private capsule.</p>
-          <Link to="/api/auth/signup" className={btnLight + " mt-8"}>Reserve a capsule</Link>
-        </div>
-        <ul className="p-10 md:p-12">
-          {rateIncludes.map((item) => (
-            <li key={item} className="flex gap-3 border-b border-sage/60 py-3 last:border-0">
-              <span className="font-bold text-fern" aria-hidden="true">✓</span>{item}
-            </li>
-          ))}
-        </ul>
       </div>
     </section>
   );
@@ -323,7 +289,6 @@ export default function LandingPage() {
         <Hero mapsEnabled={settings.googleMapsEnabled} settingsLoaded={settings.settingsLoaded} />
         <Features />
         <HowItWorks />
-        <Rates />
         <Location mapsEnabled={settings.googleMapsEnabled} settingsLoaded={settings.settingsLoaded} />
         <FAQ />
       </main>

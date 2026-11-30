@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays,
   ChevronLeft,
@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { CAPSULES } from "../data/customerDashboardData.js";
+import { apiUrl } from "../../services/apiUrl.js";
 
 export default function CapsuleAvailability({ onBook }) {
 
@@ -18,6 +19,10 @@ export default function CapsuleAvailability({ onBook }) {
   ====================================================== */
 
   const today = new Date();
+  const [liveCapsules, setLiveCapsules] = useState([]);
+  const [liveBookings, setLiveBookings] = useState([]);
+  const [liveLoading, setLiveLoading] = useState(true);
+  const [liveError, setLiveError] = useState("");
 
   const [currentMonth, setCurrentMonth] =
     useState(
@@ -30,6 +35,46 @@ export default function CapsuleAvailability({ onBook }) {
 
   const [selectedDate, setSelectedDate] =
     useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const from = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1);
+    const to = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1);
+
+    async function loadLiveAvailability() {
+      setLiveLoading(true);
+      setLiveError("");
+      try {
+        const [capsulesResponse, availabilityResponse] = await Promise.all([
+          fetch(apiUrl("capsules")),
+          fetch(`${apiUrl("availability")}?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`),
+        ]);
+        if (!capsulesResponse.ok || !availabilityResponse.ok) {
+          throw new Error("Could not load live availability");
+        }
+        const [capsules, bookings] = await Promise.all([
+          capsulesResponse.json(),
+          availabilityResponse.json(),
+        ]);
+        if (!active) return;
+        setLiveCapsules(Array.isArray(capsules) ? capsules : []);
+        setLiveBookings(Array.isArray(bookings) ? bookings : []);
+      } catch (error) {
+        if (!active) return;
+        console.error("Could not load live capsule availability:", error);
+        setLiveError("Live availability could not be loaded. Please try again.");
+        setLiveCapsules([]);
+        setLiveBookings([]);
+      } finally {
+        if (active) setLiveLoading(false);
+      }
+    }
+
+    void loadLiveAvailability();
+    return () => {
+      active = false;
+    };
+  }, [currentMonth]);
 
 
   /* =====================================================
@@ -209,14 +254,16 @@ export default function CapsuleAvailability({ onBook }) {
   ====================================================== */
 
   const availableCapsules = useMemo(() => {
-
-    return CAPSULES.filter(
-      (capsule) =>
-        capsule.status?.toLowerCase() ===
-        "available"
-    );
-
-  }, []);
+    if (!liveLoading) {
+      return liveCapsules
+        .filter((capsule) => capsule.isArchived !== true && capsule.status?.toLowerCase() === "available")
+        .map((capsule) => ({
+          id: capsule.capsuleId,
+          name: capsule.capsuleName || capsule.capsuleId,
+        }));
+    }
+    return CAPSULES.filter((capsule) => capsule.status?.toLowerCase() === "available");
+  }, [liveLoading, liveCapsules]);
 
 
   /* =====================================================
@@ -288,6 +335,24 @@ export default function CapsuleAvailability({ onBook }) {
       );
 
     return checkDate < currentDate;
+  };
+
+  const getSlotRange = (date, value) => {
+    const [startText, endText] = value.split(" - ");
+    const parseTime = (text) => {
+      const match = text.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+      if (!match) return null;
+      let hours = Number(match[1]) % 12;
+      if (match[3].toUpperCase() === "PM") hours += 12;
+      return new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+        hours,
+        Number(match[2])
+      );
+    };
+    return { start: parseTime(startText), end: parseTime(endText) };
   };
 
 
@@ -431,6 +496,27 @@ export default function CapsuleAvailability({ onBook }) {
       return "past";
     }
 
+    if (!liveLoading && !liveError) {
+      if (!availableCapsules.length) return "booked";
+      let unavailable = 0;
+      let total = 0;
+      availableCapsules.forEach((capsule) => {
+        timeSlots.forEach((time) => {
+          total += 1;
+          const range = getSlotRange(date, time.value);
+          const isBooked = liveBookings.some((booking) =>
+            booking.capsuleId === capsule.id &&
+            new Date(booking.startAt) < range.end &&
+            new Date(booking.endAt) > range.start
+          );
+          if (isBooked) unavailable += 1;
+        });
+      });
+      if (total > 0 && unavailable === total) return "booked";
+      if (unavailable > 0) return "partial";
+      return "available";
+    }
+
     const dateKey =
       formatDateKey(date);
 
@@ -537,6 +623,16 @@ export default function CapsuleAvailability({ onBook }) {
 
     if (!selectedDateKey) {
       return "Available";
+    }
+
+    if (!liveLoading && !liveError) {
+      const range = getSlotRange(selectedDate, time);
+      const isBooked = liveBookings.some((booking) =>
+        booking.capsuleId === capsuleId &&
+        new Date(booking.startAt) < range.end &&
+        new Date(booking.endAt) > range.start
+      );
+      return isBooked ? "Booked" : "Available";
     }
 
     return (
@@ -685,6 +781,16 @@ export default function CapsuleAvailability({ onBook }) {
           Check available dates and time slots
           before making a reservation.
         </p>
+        {liveLoading && (
+          <p className="mt-2 text-xs text-[#7A9185]" role="status">
+            Loading live availability…
+          </p>
+        )}
+        {liveError && (
+          <p className="mt-2 text-xs text-red-600" role="alert">
+            {liveError}
+          </p>
+        )}
 
       </div>
 

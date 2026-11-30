@@ -43,6 +43,106 @@ test('creates staff usernames from the first name instead of the email prefix', 
   assert.equal(createdUser.username, 'Suming');
 });
 
+test('rejects invalid staff creation fields before querying the database', async () => {
+  let userLookups = 0;
+  const controller = createUsersController({
+    User: {
+      findOne: async () => {
+        userLookups += 1;
+        return null;
+      },
+      create: async () => {
+        throw new Error('Invalid request reached user creation');
+      },
+    },
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: () => ({}),
+    toManagedUser: (user) => user,
+    toStaff: (user) => user,
+    checkAdminCode: async () => null,
+  });
+  const invalidBodies = [
+    null,
+    {},
+    { name: 'Jane Doe', email: 'not-an-email', password: 'TestPass123!' },
+    { name: 123, email: 'jane@example.com', password: 'TestPass123!' },
+    { name: 'Jane Doe', email: 123, password: 'TestPass123!' },
+    { name: 'Jane Doe', email: 'jane@example.com', password: 12345678 },
+    { name: '   ', email: 'jane@example.com', password: 'TestPass123!' },
+    { name: 'Jane Doe', email: 'jane@example.com', password: 'short' },
+  ];
+
+  for (const body of invalidBodies) {
+    const res = {
+      statusCode: 200,
+      json(responseBody) {
+        this.body = responseBody;
+        return this;
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+    };
+
+    await controller.createStaff({ body }, res);
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(
+      res.body.message,
+      'Name, a valid email, and an 8+ character password are required'
+    );
+  }
+
+  assert.equal(userLookups, 0);
+});
+
+test('rejects staff status updates without a valid status', async () => {
+  let updateCalls = 0;
+  const controller = createUsersController({
+    User: {
+      findOneAndUpdate: async () => {
+        updateCalls += 1;
+        return null;
+      },
+      exists: async () => true,
+    },
+    audit: async () => {},
+    bcrypt: { hash: async () => 'hashed' },
+    normalizeStaffPermissions: () => ({}),
+    toManagedUser: (user) => user,
+    toStaff: (user) => user,
+    checkAdminCode: async () => null,
+  });
+  const invalidBodies = [undefined, null, {}, { status: 'paused' }, { status: 1 }];
+
+  for (const body of invalidBodies) {
+    const res = {
+      statusCode: 200,
+      json(responseBody) {
+        this.body = responseBody;
+        return this;
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+    };
+
+    await controller.updateStaffStatus({
+      params: { id: 'staff-1' },
+      authUser: { username: 'admin1' },
+      body,
+    }, res);
+
+    assert.equal(res.statusCode, 400);
+    assert.deepEqual(res.body, { message: 'Invalid status' });
+  }
+
+  assert.equal(updateCalls, 0);
+});
+
 test('managed account changes require and consume the current user edit lock', async () => {
   let updateCall;
   const user = {

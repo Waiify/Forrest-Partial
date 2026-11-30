@@ -148,16 +148,25 @@ function Field({ label, children }) {
 }
 
 function RoomPhotoGallery({ title, items }) {
-  const allItemImages = items.flatMap((item) => (Array.isArray(item.images) ? item.images : []));
   const firstService = items[0];
-  const roomImages = getServicePhotos({
+  const uploadedRoomImages = items.flatMap((item) => {
+    if (!Array.isArray(item.images) || item.images.length === 0) return [];
+    return getServicePhotos({
+      room: title,
+      capsuleId: item.capsuleId || item.id,
+      capsuleName: item.capsuleName || item.capsule,
+      images: item.images,
+    });
+  });
+  const fallbackRoomImages = getServicePhotos({
     room: title,
     capsuleId: firstService?.capsuleId || firstService?.id,
     capsuleName: firstService?.capsuleName || firstService?.capsule,
-    images: allItemImages,
   });
-  const images = roomImages.length
-    ? roomImages
+  const images = uploadedRoomImages.length
+    ? uploadedRoomImages
+    : fallbackRoomImages.length
+      ? fallbackRoomImages
     : title === "Capsule Pods" && STATIC_CAPSULES[0]?.image
       ? [STATIC_CAPSULES[0].image]
       : [];

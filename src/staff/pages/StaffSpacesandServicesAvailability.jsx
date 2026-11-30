@@ -22,6 +22,7 @@ const ROUTES = {
   StaffSpacesandServicesAvailability: "/api/staff/service-availability",
   StaffReservation: "/api/staff/reservations",
   StaffReservationHistory: "/api/staff/reservation-history",
+  StaffQRScanner: "/api/staff/qr-scanner",
   StaffSystemLogs: "/api/staff/system-logs",
 };
 const PAGE_TITLES = {
@@ -30,6 +31,7 @@ const PAGE_TITLES = {
   StaffSpacesandServicesAvailability: "Spaces and Services Availability",
   StaffReservation: "Reservation",
   StaffReservationHistory: "Reservation History",
+  StaffQRScanner: "QR Scanner",
   StaffSystemLogs: "System Logs",
 };
 
@@ -102,18 +104,27 @@ function SpaceTile({ room, onClick, canView }) {
 function CategoryCard({ title, rooms, onView, canView = true }) {
   const shown = rooms.slice(0, MAX_TILES);
   const showAll = rooms.length > 1;
-  const allItemImages = rooms.flatMap((item) => (Array.isArray(item.images) ? item.images : []));
-  const roomImages = getServicePhotos({
+  const uploadedRoomImages = rooms.flatMap((item) => {
+    if (!Array.isArray(item.images) || item.images.length === 0) return [];
+    return getServicePhotos({
+      room: title,
+      capsuleId: item.capsuleId || item.id,
+      capsuleName: item.capsuleName || item.name,
+      images: item.images,
+    });
+  });
+  const fallbackRoomImages = getServicePhotos({
     room: title,
     capsuleId: rooms[0]?.capsuleId,
     capsuleName: rooms[0]?.name,
-    images: allItemImages,
   });
-  const images = roomImages.length
-    ? roomImages
-    : title === "Capsule Pods" && STATIC_CAPSULES[0]?.image
-      ? [STATIC_CAPSULES[0].image]
-      : [];
+  const images = uploadedRoomImages.length
+    ? uploadedRoomImages
+    : fallbackRoomImages.length
+      ? fallbackRoomImages
+      : title === "Capsule Pods" && STATIC_CAPSULES[0]?.image
+        ? [STATIC_CAPSULES[0].image]
+        : [];
   const imageKey = images.join("|");
   const [galleryState, setGalleryState] = useState({ imageKey, index: 0 });
   const imageIndex = galleryState.imageKey === imageKey ? galleryState.index : 0;

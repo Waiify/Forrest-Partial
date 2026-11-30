@@ -18,6 +18,28 @@ function response() {
   };
 }
 
+test('rejects reversed availability date ranges', async () => {
+  const controller = createReservationsController({
+    Reservation: {},
+    User: {},
+    audit: async () => {},
+    createReservationQrToken: () => ({ token: 'token', hash: 'hash' }),
+    crypto: {},
+    getSettings: async () => ({ qrCodeEnabled: false }),
+    mongoose: {},
+    recordPaymentChange: async () => {},
+  });
+  const res = response();
+
+  await controller.getCapsuleAvailability(
+    { query: { from: '2026-12-02', to: '2026-12-01' } },
+    res
+  );
+
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.body.message, 'from must be earlier than to');
+});
+
 test('acquires reservation edit lock atomically with the editor username', async () => {
   let call;
   const Reservation = {

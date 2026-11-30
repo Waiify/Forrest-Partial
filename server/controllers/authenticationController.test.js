@@ -44,3 +44,71 @@ test('replaces an email-derived username with the account first name at login', 
   assert.equal(user.username, 'Suming');
   assert.equal(res.body.user.username, 'Suming');
 });
+
+test('rejects an invalid signup email with a validation message', async () => {
+  let lookupCalled = false;
+  const controller = createAuthenticationController({
+    User: {
+      findOne: async () => {
+        lookupCalled = true;
+      },
+    },
+  });
+  const res = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+
+  await controller.signup({
+    body: {
+      firstName: 'Test',
+      lastName: 'User',
+      email: 'not-an-email',
+      username: 'testuser',
+      password: 'TestPass123',
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 400);
+  assert.deepEqual(res.body, { message: 'Please enter a valid email address' });
+  assert.equal(lookupCalled, false);
+});
+
+test('returns the existing conflict message when the signup email is already in use', async () => {
+  const controller = createAuthenticationController({
+    User: {
+      findOne: async () => ({ _id: 'existing-user' }),
+    },
+  });
+  const res = {
+    statusCode: 200,
+    json(body) {
+      this.body = body;
+      return this;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+  };
+
+  await controller.signup({
+    body: {
+      firstName: 'Test',
+      lastName: 'User',
+      email: 'taken@example.com',
+      username: 'testuser',
+      password: 'TestPass123',
+    },
+  }, res);
+
+  assert.equal(res.statusCode, 409);
+  assert.deepEqual(res.body, { message: 'Email or username already in use' });
+});

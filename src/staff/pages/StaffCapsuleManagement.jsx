@@ -13,6 +13,7 @@ const ROUTES = {
   CapsuleAvailability: "/api/staff/service-availability",
   Reservation: "/api/staff/reservations",
   ReservationHistory: "/api/staff/reservation-history",
+  StaffQRScanner: "/api/staff/qr-scanner",
   SystemLogs: "/api/staff/system-logs",
 };
 
@@ -22,6 +23,7 @@ const PAGE_TITLES = {
   CapsuleAvailability: "Capsule Availability",
   Reservation: "Reservation",
   ReservationHistory: "Reservation History",
+  StaffQRScanner: "QR Scanner",
   SystemLogs: "System Logs",
 };
 

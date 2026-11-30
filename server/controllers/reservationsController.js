@@ -333,6 +333,9 @@ module.exports = function createReservationsController(context) {
         if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
           return res.status(400).json({ message: 'from and to must be valid dates' });
         }
+        if (from >= to) {
+          return res.status(400).json({ message: 'from must be earlier than to' });
+        }
         const bookings = await Reservation.find({
           status: { $in: ['Pending', 'Confirmed', 'Checked in'] },
           startAt: { $lt: to },
