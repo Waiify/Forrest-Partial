@@ -1,10 +1,11 @@
-﻿import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   CalendarClock,
   CalendarDays,
   BarChart3,
   Check,
+  ChevronDown,
   Clock3,
   CreditCard,
   Eye,
@@ -375,11 +376,11 @@ function ReservationAnalytics({ reservations, capsuleNames }) {
         </section>
 
         <section className="rounded-2xl border border-[#DCEBE3] bg-white p-5 shadow-sm lg:col-span-2">
-          <h4 className="font-semibold text-[#0B3B2A]">Most booked capsules</h4>
+          <h4 className="font-semibold text-[#0B3B2A]">Most booked services</h4>
           <p className="mb-5 mt-1 text-xs text-[#6F8E7F]">Top five by reservation count</p>
           {capsuleCounts.length === 0 ? (
             <p className="rounded-lg bg-[#F5FAF7] px-4 py-6 text-center text-sm text-[#6F8E7F]">
-              Capsule analytics will appear when reservations are available.
+              Service analytics will appear when reservations are available.
             </p>
           ) : (
             <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
@@ -411,7 +412,7 @@ function ReservationDetailsModal({ reservation, capsuleName, onClose }) {
     ["Reservation ID", reservation._id, CreditCard],
     ["Customer", reservation.guestName, UserRound],
     ["Email", reservation.guestEmail, UserRound],
-    ["Capsule", capsuleName, CalendarDays],
+    ["Service", capsuleName, CalendarDays],
     ["Date", formatDate(reservation.startAt), CalendarDays],
     ["Time", `${formatTime(reservation.startAt)} – ${formatTime(reservation.endAt)}`, Clock3],
     [
@@ -525,6 +526,37 @@ function ReservationModal({ reservation, customers, capsules, onClose, onSave, s
         durationHours: "1",
         status: "Pending",
       });
+
+  // Customer search state (for new reservations only)
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
+  const customerSearchRef = useRef(null);
+  const [serviceMenuOpen, setServiceMenuOpen] = useState(false);
+  const serviceMenuRef = useRef(null);
+
+  const filteredCustomers = useMemo(() => {
+    const trimmed = customerSearch.trim();
+    if (!trimmed) return [];
+    const terms = trimmed.toLowerCase().split(/\s+/);
+    return customers.filter((customer) => {
+      const fullName = `${customer.firstName} ${customer.lastName}`.toLowerCase();
+      const email = (customer.email || "").toLowerCase();
+      return terms.every(
+        (term) => fullName.includes(term) || email.includes(term)
+      );
+    });
+  }, [customers, customerSearch]);
+
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => String(c._id) === form.customerId),
+    [customers, form.customerId]
+  );
+
+  const selectedService = useMemo(
+    () => capsules.find((c) => c.capsuleId === form.capsuleId),
+    [capsules, form.capsuleId]
+  );
+
   useEffect(() => {
     if (isEdit) void acquire(reservation._id);
   }, [acquire, isEdit, reservation?._id]);
@@ -544,15 +576,41 @@ function ReservationModal({ reservation, customers, capsules, onClose, onSave, s
     if (lock.error) void showReservationNotice("error", "Reservation locked", lock.error);
   }, [lock.error]);
 
+  // Close dropdowns when clicking outside
+  useEffect(() => {
+    if (!showCustomerDropdown && !serviceMenuOpen) return;
+    const onClickOutside = (event) => {
+      if (customerSearchRef.current && !customerSearchRef.current.contains(event.target)) {
+        setShowCustomerDropdown(false);
+      }
+      if (serviceMenuRef.current && !serviceMenuRef.current.contains(event.target)) {
+        setServiceMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onClickOutside);
+    return () => document.removeEventListener("mousedown", onClickOutside);
+  }, [showCustomerDropdown, serviceMenuOpen]);
+
   function update(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function selectCustomer(customer) {
+    update("customerId", String(customer._id));
+    setCustomerSearch(`${customer.firstName} ${customer.lastName}`);
+    setShowCustomerDropdown(false);
+  }
+
+  function clearCustomer() {
+    update("customerId", "");
+    setCustomerSearch("");
   }
 
   async function submit(event) {
     event.preventDefault();
     const hours = Number(form.durationHours);
     if ((!isEdit && !form.customerId) || !form.capsuleId || !form.startAt) {
-      void showReservationNotice("warning", "Missing information", "Choose a customer, capsule, and start time.");
+      void showReservationNotice("warning", "Missing information", "Choose a customer, service, and start time.");
       return;
     }
     if (!Number.isFinite(hours) || hours < 0.5 || hours > 24) {
@@ -609,7 +667,9 @@ function ReservationModal({ reservation, customers, capsules, onClose, onSave, s
               {isEdit ? "Edit reservation" : "New reservation"}
             </h2>
             <p className="mt-1 text-sm text-[#5F7F70]">
-              {isEdit ? "Update the service, date, time, or duration." : "Create a booking for an existing customer."}
+              {isEdit
+                ? "Update the service, date, time, or duration."
+                : "Type the customer\u2019s name, or pick an existing customer from the list."}
             </p>
           </div>
           <button
@@ -624,46 +684,133 @@ function ReservationModal({ reservation, customers, capsules, onClose, onSave, s
  
         <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
           {isEdit ? (
-            <div className="block">
+            <div className="block sm:col-span-2">
               <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Customer</span>
               <div className={`${inputClass} flex items-center truncate`} aria-readonly="true">
                 {reservation.guestName} · {reservation.guestEmail}
               </div>
             </div>
           ) : (
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Customer</span>
-              <select
-                className={inputClass}
-                value={form.customerId}
-                onChange={(event) => update("customerId", event.target.value)}
-                required
-              >
-                <option value="">Select a customer</option>
-                {customers.map((customer) => (
-                  <option key={customer._id} value={customer._id}>
-                    {customer.firstName} {customer.lastName} · {customer.email}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="relative block sm:col-span-2" ref={customerSearchRef}>
+              <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Customer name</span>
+              {form.customerId && selectedCustomer ? (
+                <div className={`${inputClass} flex items-center justify-between gap-2`}>
+                  <span className="truncate">
+                    {selectedCustomer.firstName} {selectedCustomer.lastName} · {selectedCustomer.email}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearCustomer}
+                    className="shrink-0 rounded p-0.5 text-[#6F8E7F] hover:bg-[#EAF4EE] hover:text-[#0B3B2A]"
+                    aria-label="Clear selected customer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <input
+                    className={inputClass}
+                    type="text"
+                    placeholder="Type a name or search existing customers"
+                    value={customerSearch}
+                    onChange={(event) => {
+                      setCustomerSearch(event.target.value);
+                      setShowCustomerDropdown(true);
+                      if (form.customerId) update("customerId", "");
+                    }}
+                    onFocus={() => {
+                      if (customerSearch.trim()) setShowCustomerDropdown(true);
+                    }}
+                    autoComplete="off"
+                  />
+                  {showCustomerDropdown && customerSearch.trim().length > 0 && (
+                    <ul className="absolute left-0 right-0 z-10 mt-1 max-h-48 overflow-y-auto rounded-lg border border-[#CFE3D9] bg-white shadow-lg">
+                      {filteredCustomers.length === 0 ? (
+                        <li className="px-3 py-3 text-sm text-[#6F8E7F]">
+                          No customers found.
+                        </li>
+                      ) : (
+                        filteredCustomers.map((customer) => (
+                          <li key={customer._id}>
+                            <button
+                              type="button"
+                              className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm hover:bg-[#EAF4EE]"
+                              onMouseDown={(event) => {
+                                event.preventDefault();
+                                selectCustomer(customer);
+                              }}
+                            >
+                              <UserRound className="h-4 w-4 shrink-0 text-[#6F8E7F]" />
+                              <span className="truncate">
+                                <span className="font-medium text-[#0B3B2A]">
+                                  {customer.firstName} {customer.lastName}
+                                </span>
+                                <span className="ml-1 text-[#6F8E7F]">· {customer.email}</span>
+                              </span>
+                            </button>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
           )}
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Capsule</span>
-            <select
-              className={inputClass}
-              value={form.capsuleId}
-              onChange={(event) => update("capsuleId", event.target.value)}
-              required
+          <div className="relative block" ref={serviceMenuRef}>
+            <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Service</span>
+            <button
+              type="button"
+              onClick={() => setServiceMenuOpen((open) => !open)}
+              aria-expanded={serviceMenuOpen}
+              aria-haspopup="listbox"
+              className={`${inputClass} flex items-center justify-between gap-2 text-left`}
             >
-              <option value="">Select a capsule</option>
-              {capsules.map((capsule) => (
-                <option key={capsule.capsuleId} value={capsule.capsuleId}>
-                  {capsule.capsuleName} · {formatCurrency(capsule.pricePerHour)}/hr
-                </option>
-              ))}
-            </select>
-          </label>
+              <span className={`truncate ${selectedService ? "text-[#0B3B2A]" : "text-[#6F8E7F]"}`}>
+                {selectedService
+                  ? `${selectedService.capsuleName} · ${formatCurrency(selectedService.pricePerHour)}/hr`
+                  : "Select a service"}
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-[#5F7F70] transition-transform ${serviceMenuOpen ? "rotate-180" : ""}`} />
+            </button>
+            {serviceMenuOpen && (
+              <ul
+                role="listbox"
+                aria-label="Service"
+                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-[#CFE3D9] bg-white py-1 text-sm shadow-lg"
+              >
+                {capsules.length === 0 ? (
+                  <li className="px-3 py-2 text-[#6F8E7F]">No services available.</li>
+                ) : (
+                  capsules.map((capsule) => {
+                    const selected = capsule.capsuleId === form.capsuleId;
+                    return (
+                      <li key={capsule.capsuleId}>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            update("capsuleId", capsule.capsuleId);
+                            setServiceMenuOpen(false);
+                          }}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left hover:bg-[#EAF4EE] ${
+                            selected ? "bg-[#EAF4EE] font-semibold text-[#0B3B2A]" : "text-[#0B3B2A]"
+                          }`}
+                        >
+                          <span className="truncate">{capsule.capsuleName}</span>
+                          <span className="ml-2 shrink-0 text-xs text-[#5F7F70]">
+                            {formatCurrency(capsule.pricePerHour)}/hr
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })
+                )}
+              </ul>
+            )}
+          </div>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Start date and time</span>
             <input
@@ -674,6 +821,11 @@ function ReservationModal({ reservation, customers, capsules, onClose, onSave, s
               onChange={(event) => update("startAt", event.target.value)}
               required
             />
+            {!isEdit && (
+              <span className="mt-1 block text-xs text-[#6F8E7F]">
+                Past dates and times can't be selected.
+              </span>
+            )}
           </label>
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">Duration (hours)</span>
@@ -715,7 +867,7 @@ function ReservationModal({ reservation, customers, capsules, onClose, onSave, s
             type="submit"
             disabled={
               saving ||
-              (!isEdit && customers.length === 0) ||
+              (!isEdit && !form.customerId) ||
               capsules.length === 0 ||
               (isEdit && ["acquiring", "error", "lost"].includes(lock.status))
             }
@@ -1351,7 +1503,7 @@ export default function AdminReservation() {
   const isAnalyticsView = reservationView === "analytics";
   const tableHeadings = [
     "Customer",
-    "Capsule",
+    "Service",
     "Date & time",
     "Duration",
     "Amount",
@@ -1498,7 +1650,7 @@ export default function AdminReservation() {
                     <span className="font-semibold">
                       {reservationConflicts.size} {reservationConflicts.size === 1 ? "reservation has" : "reservations have"} a scheduling conflict.
                     </span>{" "}
-                    These active bookings overlap for the same capsule.
+                    These active bookings overlap for the same service.
                   </p>
                 </div>
               )}
@@ -1534,13 +1686,13 @@ export default function AdminReservation() {
                   />
                 </label>
                 <label className="block min-w-36 flex-1 sm:max-w-48">
-                  <span className="mb-1.5 block text-xs font-semibold text-[#5F7F70]">Capsule</span>
+                  <span className="mb-1.5 block text-xs font-semibold text-[#5F7F70]">Service</span>
                   <select
                     className={inputClass}
                     value={capsuleFilter}
                     onChange={(event) => setCapsuleFilter(event.target.value)}
                   >
-                    <option value="all">All capsules</option>
+                    <option value="all">All services</option>
                     {allCapsules.map((capsule) => (
                       <option key={capsule.capsuleId} value={capsule.capsuleId}>
                         {capsule.capsuleName}
@@ -1695,7 +1847,7 @@ export default function AdminReservation() {
                                 {reservation.guestEmail}
                               </p>
                             </td>
-                            {/* Capsule */}
+                            {/* Service */}
                             <td className="px-4 py-4 text-sm font-medium text-[#315D49] whitespace-nowrap">
                               {capsuleNames[reservation.capsuleId] || reservation.capsuleId}
                             </td>

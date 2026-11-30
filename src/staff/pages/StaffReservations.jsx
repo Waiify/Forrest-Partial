@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { CalendarDays, Pencil, Plus, RefreshCw, X } from "lucide-react";
+import { CalendarDays, ChevronDown, Pencil, Plus, RefreshCw, X } from "lucide-react";
 import Swal from "sweetalert2";
 
 import StaffHeader from "../components/StaffHeader.jsx";
@@ -360,7 +360,6 @@ function ReservationModal({ reservation, customers, services, onClose, onSave, s
       : {
           customerQuery: "", // ngalan nga gi-type (o ngalan sa napili nga customer)
           customerId: "", // naay value kung existing customer ang napili
-          guestEmail: "",
           capsuleId: "",
           startAt: "",
           durationHours: "1",
@@ -369,6 +368,19 @@ function ReservationModal({ reservation, customers, services, onClose, onSave, s
   );
   const [error, setError] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [serviceMenuOpen, setServiceMenuOpen] = useState(false);
+  const serviceMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!serviceMenuOpen) return;
+    const onOutside = (event) => {
+      if (serviceMenuRef.current && !serviceMenuRef.current.contains(event.target)) {
+        setServiceMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [serviceMenuOpen]);
 
   useEffect(() => {
     if (isEdit) void acquire(reservation._id);
@@ -389,14 +401,17 @@ function ReservationModal({ reservation, customers, services, onClose, onSave, s
   const update = (key, value) =>
     setForm((current) => ({ ...current, [key]: value }));
 
-  // Mga customer nga motakdo sa gi-type (walay type = unang 8)
+  // Mga customer nga motakdo sa gi-type (makita lang kung naay keyword)
   const matches = useMemo(() => {
     if (isEdit || form.customerId) return [];
     const q = form.customerQuery.trim().toLowerCase();
+    if (!q) return [];
+    const terms = q.split(/\s+/);
     return customers
-      .filter((c) =>
-        `${customerName(c)} ${c.email || ""}`.toLowerCase().includes(q)
-      )
+      .filter((c) => {
+        const haystack = `${customerName(c)} ${c.email || ""}`.toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      })
       .slice(0, 8);
   }, [customers, form.customerQuery, form.customerId, isEdit]);
 
@@ -437,8 +452,8 @@ function ReservationModal({ reservation, customers, services, onClose, onSave, s
     if (saving) return;
     setError("");
 
-    if (!isEdit && !form.customerId && !form.customerQuery.trim()) {
-      setError("Enter the customer's name or pick an existing customer.");
+    if (!isEdit && !form.customerId) {
+      setError("Pick an existing customer from the list.");
       return;
     }
     if (!form.capsuleId || !form.startAt) {
@@ -471,12 +486,7 @@ function ReservationModal({ reservation, customers, services, onClose, onSave, s
               durationHours: hours,
             }
           : {
-              ...(form.customerId
-                ? { customerId: form.customerId }
-                : {
-                    guestName: form.customerQuery.trim(),
-                    guestEmail: form.guestEmail.trim() || undefined,
-                  }),
+              customerId: form.customerId,
               capsuleId: form.capsuleId,
               startAt: start.toISOString(),
               durationHours: hours,
@@ -568,85 +578,118 @@ function ReservationModal({ reservation, customers, services, onClose, onSave, s
                       }));
                       setShowSuggestions(true);
                     }}
-                    onFocus={() => setShowSuggestions(true)}
+                    onFocus={() => {
+                      if (form.customerQuery.trim()) setShowSuggestions(true);
+                    }}
                     onBlur={() => setShowSuggestions(false)}
                   />
                 </label>
 
-                {showSuggestions && matches.length > 0 && (
+                {showSuggestions && form.customerQuery.trim().length > 0 && (
                   <ul className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-[#CFE3D9] bg-white py-1 text-sm shadow-lg">
-                    {matches.map((customer) => (
-                      <li key={customer._id}>
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => selectCustomer(customer)}
-                          className="flex w-full flex-col px-3 py-2 text-left hover:bg-[#EAF4EE]"
-                        >
-                          <span className="font-medium text-[#0B3B2A]">
-                            {customerName(customer)}
-                          </span>
-                          {customer.email &&
-                            customerName(customer) !== customer.email && (
-                              <span className="text-xs text-[#6F8E7F]">
-                                {customer.email}
-                              </span>
-                            )}
-                        </button>
+                    {matches.length === 0 ? (
+                      <li className="px-3 py-2 text-sm text-[#6F8E7F]">
+                        No customers found.
                       </li>
-                    ))}
+                    ) : (
+                      matches.map((customer) => (
+                        <li key={customer._id}>
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => selectCustomer(customer)}
+                            className="flex w-full flex-col px-3 py-2 text-left hover:bg-[#EAF4EE]"
+                          >
+                            <span className="font-medium text-[#0B3B2A]">
+                              {customerName(customer)}
+                            </span>
+                            {customer.email &&
+                              customerName(customer) !== customer.email && (
+                                <span className="text-xs text-[#6F8E7F]">
+                                  {customer.email}
+                                </span>
+                              )}
+                          </button>
+                        </li>
+                      ))
+                    )}
                   </ul>
                 )}
               </div>
 
-              {selectedCustomer ? (
+              {selectedCustomer && (
                 <p className="mt-1.5 text-xs text-[#2F8060]">
                   Existing customer
                   {selectedCustomer.email ? ` · ${selectedCustomer.email}` : ""}
                 </p>
-              ) : (
-                form.customerQuery.trim() && (
-                  <div className="mt-2 grid gap-1.5">
-                    <p className="text-xs text-[#6F8E7F]">
-                      New walk-in customer. Pick a name from the list to use an
-                      existing account instead.
-                    </p>
-                    <input
-                      className={inputClass}
-                      type="email"
-                      placeholder="Email (optional)"
-                      aria-label="Customer email (optional)"
-                      value={form.guestEmail}
-                      onChange={(e) => update("guestEmail", e.target.value)}
-                    />
-                  </div>
-                )
               )}
             </div>
           )}
 
-          <label className="block">
+          <div className="relative block" ref={serviceMenuRef}>
             <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">
               Service
             </span>
-            <select
-              className={inputClass}
-              value={form.capsuleId}
-              onChange={(e) => update("capsuleId", e.target.value)}
+            <button
+              type="button"
+              onClick={() => setServiceMenuOpen((open) => !open)}
+              aria-expanded={serviceMenuOpen}
+              aria-haspopup="listbox"
+              className={`${inputClass} flex items-center justify-between gap-2 text-left`}
             >
-              <option value="">Select a service</option>
-              {serviceGroups.map(([room, items]) => (
-                <optgroup key={room} label={room}>
-                  {items.map((service) => (
-                    <option key={service.capsuleId} value={service.capsuleId}>
-                      {service.capsuleName} · {formatCurrency(service.pricePerHour)}
-                      /hr
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+              <span className={`truncate ${selectedService ? "text-[#0B3B2A]" : "text-[#6F8E7F]"}`}>
+                {selectedService
+                  ? `${selectedService.capsuleName} · ${formatCurrency(selectedService.pricePerHour)}/hr`
+                  : "Select a service"}
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-[#5F7F70] transition-transform ${serviceMenuOpen ? "rotate-180" : ""}`} />
+            </button>
+            {serviceMenuOpen && (
+              <ul
+                role="listbox"
+                aria-label="Service"
+                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-[#CFE3D9] bg-white py-1 text-sm shadow-lg"
+              >
+                {serviceGroups.length === 0 ? (
+                  <li className="px-3 py-2 text-[#6F8E7F]">No services available.</li>
+                ) : (
+                  serviceGroups.map(([room, items]) => (
+                    <li key={room}>
+                      <div className="px-3 py-1.5 text-xs font-semibold text-[#6F8E7F]">
+                        {room}
+                      </div>
+                      <ul>
+                        {items.map((service) => {
+                          const selected = service.capsuleId === form.capsuleId;
+                          return (
+                            <li key={service.capsuleId}>
+                              <button
+                                type="button"
+                                role="option"
+                                aria-selected={selected}
+                                onClick={() => {
+                                  update("capsuleId", service.capsuleId);
+                                  setServiceMenuOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between px-3 py-2 text-left hover:bg-[#EAF4EE] ${
+                                  selected ? "bg-[#EAF4EE] font-semibold text-[#0B3B2A]" : "text-[#0B3B2A]"
+                                }`}
+                              >
+                                <span className="truncate">{service.capsuleName}</span>
+                                <span className="ml-2 shrink-0 text-xs text-[#5F7F70]">
+                                  {formatCurrency(service.pricePerHour)}/hr
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </li>
+                  ))
+                )}
+              </ul>
+            )}
+          </div>
 
           <label className="block">
             <span className="mb-1.5 block text-sm font-medium text-[#0B3B2A]">
